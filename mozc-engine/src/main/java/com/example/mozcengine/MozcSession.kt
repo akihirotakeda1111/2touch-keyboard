@@ -13,22 +13,18 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Output
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Request
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.SessionCommand
 
-/**
- * Mozc session wrapper with incremental composition updates.
- *
- * Uses [SessionCommand.CommandType.UPDATE_COMPOSITION] to replace the current
- * composition without resetting context on every keystroke, which allows Mozc
- * prediction/conversion to work for both Japanese and English input.
- */
-class MozcSession private constructor(
+/** Keep the native keyboard composition in sync with the IME's current conversion target. */
+class MozcSession internal constructor(
     private var sessionId: Long,
+    private val evaluate: (Input) -> Output,
 ) {
     private var lastMozcInput: String = ""
     private var lastMode: ConversionMode? = null
-    private var lastCandidateIds: List<Int> = emptyList()
+    private var lastCandidates: List<ConversionCandidate> = emptyList()
     private var lastCandidateIdByValue: Map<String, Int> = emptyMap()
-    private var lastCandidateReadings: Map<String, String> = emptyMap()
 
+    // A reset from the IME thread must not interleave with a multi-key edit.
+    @Synchronized
     fun convert(input: String, mode: ConversionMode): List<ConversionCandidate> {
         if (input.isEmpty()) {
             resetSession()
@@ -37,48 +33,32 @@ class MozcSession private constructor(
 
         val mozcInput = normalizeInput(input, mode)
         ensureMode(mode)
+        if (mozcInput == lastMozcInput) return lastCandidates
 
-        val output = when {
-            mozcInput == lastMozcInput && mode == lastMode -> {
-                updateComposition(mozcInput)
-            }
-            lastMozcInput.isNotEmpty() &&
-                mozcInput.startsWith(lastMozcInput) &&
-                mode == lastMode -> {
-                appendText(mozcInput.substring(lastMozcInput.length), mode)
-            }
-            lastMozcInput.isNotEmpty() &&
-                lastMozcInput.startsWith(mozcInput) &&
-                mode == lastMode -> {
-                deleteText(lastMozcInput.length - mozcInput.length)
-                if (mozcInput.isEmpty()) {
-                    resetSession()
-                    return emptyList()
-                }
-                updateComposition(mozcInput)
-            }
-            else -> {
-                resetContext()
-                switchCompositionMode(mode)
-                lastCandidateReadings = emptyMap()
-                updateComposition(mozcInput)
+        var output = editComposition(mozcInput, mode)
+        if (mode == ConversionMode.HIRAGANA && !output.matchesComposition(mozcInput)) {
+            // Recover once from a rejected key or a native composition that drifted.
+            resetSession()
+            ensureMode(mode)
+            output = sendKey(buildTextInputKey(mozcInput, mode))
+            if (!output.matchesComposition(mozcInput)) {
+                resetSession()
+                return emptyList()
             }
         }
 
         val previousReadings = CandidateReadingMerger.reusableReadings(
             previousInput = lastMozcInput,
             newInput = mozcInput,
-            previousReadings = lastCandidateReadings,
+            previousReadings = lastCandidates.associate { it.value to it.reading },
         )
         lastMozcInput = mozcInput
-        lastMode = mode
-        lastCandidateIds = extractCandidateIds(output)
         lastCandidateIdByValue = extractCandidateIdByValue(output)
-        val candidates = extractCandidates(output, input, previousReadings)
-        lastCandidateReadings = candidates.associate { it.value to it.reading }
-        return candidates
+        lastCandidates = extractCandidates(output, input, previousReadings)
+        return lastCandidates
     }
 
+    @Synchronized
     fun suggestNext(mode: ConversionMode, selectedCandidate: String?): List<ConversionCandidate> {
         if (mode != ConversionMode.HIRAGANA) return emptyList()
 
@@ -96,20 +76,21 @@ class MozcSession private constructor(
             hadComposition -> submitSession()
             else -> requestNextWordPrediction()
         }
-        lastMozcInput = ""
-        lastCandidateIds = emptyList()
-        lastCandidateIdByValue = emptyMap()
-        lastCandidateReadings = emptyMap()
+        clearComposition()
         return extractSuggestionCandidates(output)
     }
 
+    @Synchronized
     fun resetSession() {
         resetContext()
-        lastMozcInput = ""
         lastMode = null
-        lastCandidateIds = emptyList()
+        clearComposition()
+    }
+
+    private fun clearComposition() {
+        lastMozcInput = ""
+        lastCandidates = emptyList()
         lastCandidateIdByValue = emptyMap()
-        lastCandidateReadings = emptyMap()
     }
 
     fun addUserHistory(key: String, value: String) {
@@ -131,6 +112,7 @@ class MozcSession private constructor(
         clearUserHistoryData()
     }
 
+    @Synchronized
     fun deleteSession() {
         if (sessionId == INVALID_SESSION_ID) return
         evaluate(
@@ -140,11 +122,8 @@ class MozcSession private constructor(
                 .build(),
         )
         sessionId = INVALID_SESSION_ID
-        lastMozcInput = ""
         lastMode = null
-        lastCandidateIds = emptyList()
-        lastCandidateIdByValue = emptyMap()
-        lastCandidateReadings = emptyMap()
+        clearComposition()
     }
 
     private fun ensureMode(mode: ConversionMode) {
@@ -153,11 +132,8 @@ class MozcSession private constructor(
             resetContext()
         }
         switchCompositionMode(mode)
-        lastMozcInput = ""
         lastMode = mode
-        lastCandidateIds = emptyList()
-        lastCandidateIdByValue = emptyMap()
-        lastCandidateReadings = emptyMap()
+        clearComposition()
     }
 
     private fun submitSession(): Output {
@@ -202,7 +178,7 @@ class MozcSession private constructor(
                 .setType(Input.CommandType.SEND_COMMAND)
                 .setCommand(commandBuilder)
                 .build(),
-        ).output
+        )
     }
 
     private fun normalizeInput(input: String, mode: ConversionMode): String {
@@ -239,69 +215,41 @@ class MozcSession private constructor(
         )
     }
 
-    private fun updateComposition(text: String): Output {
-        return evaluate(
-            Input.newBuilder()
-                .setId(sessionId)
-                .setType(Input.CommandType.SEND_COMMAND)
-                .setCommand(
-                    SessionCommand.newBuilder()
-                        .setType(SessionCommand.CommandType.UPDATE_COMPOSITION)
-                        .addCompositionEvents(
-                            SessionCommand.CompositionEvent.newBuilder()
-                                .setCompositionString(text)
-                                .setProbability(1.0),
-                        ),
-                )
-                .build(),
-        ).output
-    }
-
-    private fun appendText(text: String, mode: ConversionMode): Output {
-        if (text.isEmpty()) {
-            return evaluate(
-                Input.newBuilder()
-                    .setId(sessionId)
-                    .setType(Input.CommandType.SEND_COMMAND)
-                    .setCommand(
-                        SessionCommand.newBuilder()
-                            .setType(SessionCommand.CommandType.GET_STATUS),
-                    )
-                    .build(),
-            ).output
+    // UPDATE_COMPOSITION is for handwriting. Mixing it with keyboard input leaves
+    // the old handwriting query active even after more kana have been typed.
+    private fun editComposition(text: String, mode: ConversionMode): Output {
+        val prefixLength = lastMozcInput.commonPrefixWith(text).length
+        val deletions = lastMozcInput.codePointCount(prefixLength, lastMozcInput.length)
+        val suffix = text.substring(prefixLength)
+        if (prefixLength == 0 && deletions > 1) {
+            // An unrelated target, e.g. the remainder after a partial conversion.
+            resetContext()
+            clearComposition()
+        } else if (deletions > 0) {
+            val backspace = KeyEvent.newBuilder().setSpecialKey(KeyEvent.SpecialKey.BACKSPACE).build()
+            repeat(deletions) { index ->
+                val finalKey = suffix.isEmpty() && index == deletions - 1
+                val output = sendKey(backspace, requestSuggestion = finalKey)
+                if (finalKey) return output
+            }
         }
-        return sendKey(buildTextInputKey(text, mode))
+        return sendKey(buildTextInputKey(suffix, mode))
     }
 
-    private fun deleteText(count: Int): Output {
-        var output = evaluate(
-            Input.newBuilder()
-                .setId(sessionId)
-                .setType(Input.CommandType.SEND_COMMAND)
-                .setCommand(
-                    SessionCommand.newBuilder()
-                        .setType(SessionCommand.CommandType.GET_STATUS),
-                )
-                .build(),
-        ).output
-        repeat(count.coerceAtLeast(0)) {
-            output = sendKey(
-                KeyEvent.newBuilder()
-                    .setSpecialKey(KeyEvent.SpecialKey.BACKSPACE)
-                    .build(),
-            )
-        }
-        return output
+    private fun Output.matchesComposition(text: String): Boolean {
+        return errorCode == Output.ErrorCode.SESSION_SUCCESS && consumed && hasPreedit() &&
+            preedit.segmentList.joinToString("") { it.value } == text
     }
 
-    private fun sendKey(key: KeyEvent): Output {
+    private fun sendKey(key: KeyEvent, requestSuggestion: Boolean = true): Output {
         return evaluate(
             Input.newBuilder()
                 .setId(sessionId)
                 .setType(Input.CommandType.SEND_KEY)
                 .setKey(key)
+                .setRequestSuggestion(requestSuggestion)
                 .build(),
-        ).output
+        )
     }
 
     private fun buildTextInputKey(input: String, mode: ConversionMode): KeyEvent {
@@ -320,14 +268,6 @@ class MozcSession private constructor(
             ConversionMode.ALPHABET -> CompositionMode.HALF_ASCII
             ConversionMode.NUMBER -> CompositionMode.DIRECT
         }
-    }
-
-    private fun evaluate(input: Input): Command {
-        val command = Command.newBuilder()
-            .setInput(input)
-            .build()
-        val responseBytes = MozcJNI.evalCommand(command.toByteArray())
-        return Command.parseFrom(responseBytes)
     }
 
     companion object {
@@ -360,7 +300,7 @@ class MozcSession private constructor(
                     .build(),
             )
 
-            return MozcSession(sessionId)
+            return MozcSession(sessionId) { input -> evaluateGlobal(input).output }
         }
 
         fun hasDictionaryData(context: Context): Boolean {
@@ -471,13 +411,6 @@ class MozcSession private constructor(
             }
 
             return map
-        }
-
-        private fun extractCandidateIds(output: Output): List<Int> {
-            if (!output.hasCandidateWindow()) return emptyList()
-            return output.candidateWindow.candidateList.mapNotNull { candidate ->
-                if (candidate.hasId()) candidate.id else null
-            }
         }
 
         private fun extractCandidateEntries(
