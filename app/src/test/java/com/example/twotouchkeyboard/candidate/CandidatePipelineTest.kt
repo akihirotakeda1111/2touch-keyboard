@@ -1,6 +1,7 @@
 package com.example.twotouchkeyboard.candidate
 
 import com.example.mozcengine.ConversionCandidate
+import com.example.mozcengine.JapaneseCandidatePrior
 import com.example.twotouchkeyboard.InputMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,13 +10,13 @@ class CandidatePipelineTest {
     private val pipeline = CandidatePipeline(getJapanesePriority = { _, _ -> 0 })
 
     @Test
-    fun japanese_ranksByReadingLength_whileKeepingShorterReadings() {
+    fun japanese_ordersOrdinaryCandidatesThenCompletionsThenShorterReadings() {
         val candidates = listOf(
-            ConversionCandidate("漢字語", "かんじご"), ConversionCandidate("漢", "かん"),
+            ConversionCandidate("漢", "かん"), ConversionCandidate("漢字語", "かんじご"),
             ConversionCandidate("漢字", "かんじ"), ConversionCandidate("感じ", ""),
         )
         assertEquals(
-            listOf(candidates[2], candidates[3], candidates[0], candidates[1]),
+            listOf(candidates[2], candidates[3], candidates[1], candidates[0]),
             pipeline.prepare(InputMode.HIRAGANA, "かんじ", candidates),
         )
     }
@@ -50,6 +51,47 @@ class CandidatePipelineTest {
     }
 
     @Test
+    fun japanese_fullReadingPriorKeepsItteAmongOrdinaryCandidates() {
+        val prior = JapaneseCandidatePrior.parse("いって\t言って\t1")
+        val pipeline = CandidatePipeline(getJapanesePriority = prior::priorityOf)
+        val iu = ConversionCandidate("言って", "いっ")
+        val iku = ConversionCandidate("行って", "いって")
+        val others = listOf("いって", "一手", "１手", "イッテ", "1手", "逝って", "云って")
+            .map { ConversionCandidate(it, "いって") }
+        val completion = ConversionCandidate("一定", "いってい")
+        val expected = listOf(iu, iku) + others + completion
+
+        // Mozc may return 言って first. The full-reading priority also applies off the first slot.
+        for (firstPair in listOf(listOf(iu, iku), listOf(iku, iu))) {
+            val raw = firstPair + completion + others
+            assertEquals(expected, pipeline.prepare(InputMode.HIRAGANA, "いって", raw))
+        }
+    }
+
+    @Test
+    fun japanese_preservesRegistrationOrderAndEveryDistinctEngineCandidate() {
+        val registered = listOf(
+            ConversionCandidate("お疲れ様です", "おつか"),
+            ConversionCandidate("お疲れ様", "おつか"),
+        )
+        val prior = JapaneseCandidatePrior.parse("おつかれさま\tお疲れ様\t3")
+        val pipeline = CandidatePipeline(
+            getJapanesePriority = prior::priorityOf,
+            getDictionaryCandidates = { reading -> registered.filter { it.reading == reading } },
+        )
+        val short = ConversionCandidate("乙", "おつ")
+        val completion = ConversionCandidate("お使い", "おつかい")
+        val normal = ConversionCandidate("大塚", "おつか")
+        val duplicate = ConversionCandidate("お疲れ様", "おつかれさま")
+        val raw = listOf(short, completion, duplicate, normal, short)
+
+        assertEquals(
+            registered + listOf(normal, completion, short),
+            pipeline.prepare(InputMode.HIRAGANA, "おつか", raw),
+        )
+    }
+
+    @Test
     fun japanese_deduplicatesAfterRanking_andRetainsWinningReading() {
         val candidates = listOf(
             ConversionCandidate("漢字", "かんじご"), ConversionCandidate("感じ", "かんじ"),
@@ -62,16 +104,15 @@ class CandidatePipelineTest {
     }
 
     @Test
-    fun japanese_boostedShortReadingStaysBehindExactGroup() {
-        val pipeline = CandidatePipeline(getJapanesePriority = { _, value ->
-            if (value == "漢" || value == "漢字語") 3 else 0
-        })
+    fun japanese_boostedShortReadingStaysBehindCompletions() {
+        val prior = JapaneseCandidatePrior.parse("かん\t漢\t3\nかんじご\t漢字語\t3")
+        val pipeline = CandidatePipeline(getJapanesePriority = prior::priorityOf)
         val kanjiGo = ConversionCandidate("漢字語", "かんじご")
         val kan = ConversionCandidate("漢", "かん")
         val kanji = ConversionCandidate("漢字", "かんじ")
         assertEquals(
             listOf(kanji, kanjiGo, kan),
-            pipeline.prepare(InputMode.HIRAGANA, "かんじ", listOf(kanjiGo, kan, kanji)),
+            pipeline.prepare(InputMode.HIRAGANA, "かんじ", listOf(kan, kanjiGo, kanji)),
         )
     }
 
