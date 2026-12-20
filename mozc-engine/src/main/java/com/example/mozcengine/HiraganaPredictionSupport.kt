@@ -3,12 +3,8 @@ package com.example.mozcengine
 /**
  * CandidatePipeline から呼ぶ、日本語候補の並べ替え。
  *
- * 読み長では候補を除外しない。入力より短い読み、長い読み、読みが空の候補も残す。
- * 同じ読み長の候補を先に並べる。読みは Mozc の content_key 由来なので、
- * この優先は補助的な並べ替えであり、活用語が同じ読み長グループに入るとは限らない。
- * 読み方が空の候補は入力全体を読み方とみなす。同じ読み長・一般優先度なら取得順を維持する。
- * 任意の一般優先度は同じ読み長グループ内だけで最大3枠まで前進させる。
- * 同じ表記は並べ替え後に1件へまとめる。
+ * 通常の変換、入力の続きを補う候補、その他の順に並べ、読みの長さでは除外しない。
+ * 各グループ内で取得順を基準に一般優先度で最大3枠前進させ、同じ表記は最後にまとめる。
  */
 object HiraganaPredictionSupport {
 
@@ -17,35 +13,41 @@ object HiraganaPredictionSupport {
         input: String,
         getPriority: (reading: String, candidate: String) -> Int = NO_PRIORITY,
     ): List<ConversionCandidate> {
-        if (input.isEmpty()) return candidates
+        if (input.isEmpty() || candidates.size <= 1) return candidates
 
         val inputLength = characterCount(input)
-        if (candidates.size <= 1) return candidates
-
-        val groupCounters = IntArray(READING_GROUP_COUNT)
-        return candidates.withIndex()
-            .map { (index, value) ->
-                val reading = value.reading.ifEmpty { input }
-                val group = if (characterCount(reading) == inputLength) {
-                    EXACT_READING_LENGTH_GROUP
-                } else {
-                    OTHER_READING_LENGTH_GROUP
+        val groupCounters = IntArray(Group.entries.size)
+        return candidates
+            .mapIndexed { index, candidate ->
+                val reading = candidate.reading.ifEmpty { input }
+                val readingLength = characterCount(reading)
+                // Mozc の content_key は「言って」に対して「いっ」だけを返すことがある。
+                val inputPriority = getPriority(input, candidate.value)
+                val group = when {
+                    readingLength == inputLength || candidate.value == input || inputPriority > 0 ->
+                        Group.CONVERSION
+                    // 「きょうは」→「今日は」のように読みの残りが表記にある場合は先頭候補だけを優先。
+                    index == 0 && readingLength < inputLength && input.startsWith(reading) &&
+                        candidate.value.endsWith(input.substring(reading.length)) -> Group.CONVERSION
+                    reading.startsWith(input) -> Group.COMPLETION
+                    else -> Group.OTHER
                 }
-                val groupOriginalRank = groupCounters[group]++
-                val priority = getPriority(reading, value.value).coerceIn(
-                    JapaneseCandidatePrior.MIN_PRIORITY,
-                    JapaneseCandidatePrior.MAX_PRIORITY,
-                )
+                val groupOriginalRank = groupCounters[group.ordinal]++
+                val priority = if (inputPriority > 0 || reading == input) {
+                    inputPriority
+                } else {
+                    getPriority(reading, candidate.value)
+                }.coerceIn(JapaneseCandidatePrior.MIN_PRIORITY, JapaneseCandidatePrior.MAX_PRIORITY)
                 RankedCandidate(
                     originalIndex = index,
-                    value = value,
-                    readingLengthGroup = group,
+                    value = candidate,
+                    group = group,
                     adjustedRank = groupOriginalRank - priority,
                     priority = priority,
                 )
             }
             .sortedWith(
-                compareBy<RankedCandidate> { it.readingLengthGroup }
+                compareBy<RankedCandidate> { it.group }
                     .thenBy { it.adjustedRank }
                     .thenByDescending { it.priority }
                     .thenBy { it.originalIndex },
@@ -56,16 +58,15 @@ object HiraganaPredictionSupport {
 
     private fun characterCount(text: String): Int = text.codePointCount(0, text.length)
 
+    private enum class Group { CONVERSION, COMPLETION, OTHER }
+
     private data class RankedCandidate(
         val originalIndex: Int,
         val value: ConversionCandidate,
-        val readingLengthGroup: Int,
+        val group: Group,
         val adjustedRank: Int,
         val priority: Int,
     )
 
     private val NO_PRIORITY: (String, String) -> Int = { _, _ -> 0 }
-    private const val READING_GROUP_COUNT = 2
-    private const val EXACT_READING_LENGTH_GROUP = 0
-    private const val OTHER_READING_LENGTH_GROUP = 1
 }

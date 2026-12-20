@@ -19,7 +19,7 @@ class HiraganaPredictionSupportTest {
     @Test
     fun rankCandidates_defaultsMissingReadings_andKeepsShorterOnes() {
         assertEquals(
-            listOf("漢字", "感じ", "漢", "漢字語"),
+            listOf("漢字", "感じ", "漢字語", "漢"),
             rankCandidates(
                 listOf("漢", "漢字語", "漢字", "感じ"),
                 "かんじ",
@@ -29,7 +29,7 @@ class HiraganaPredictionSupportTest {
     }
 
     @Test
-    fun rankCandidates_deduplicatesAfterSelectingReadingLengthGroup() {
+    fun rankCandidates_deduplicatesAfterGrouping() {
         assertEquals(
             listOf("感じ", "漢字", "漢字語"),
             rankCandidates(
@@ -111,7 +111,7 @@ class HiraganaPredictionSupportTest {
     }
 
     @Test
-    fun rankCandidates_preservesOrder_whenNoReadingMatchesInputLength() {
+    fun rankCandidates_preservesOrder_whenAllReadingsAreCompletions() {
         val candidates = listOf("桜", "佐倉")
 
         val ranked = rankCandidates(
@@ -135,14 +135,50 @@ class HiraganaPredictionSupportTest {
     }
 
     @Test
-    fun rankCandidates_keepsShorterAndLongerReadings() {
+    fun rankCandidates_ordersCompletionsBeforeShorterReadings() {
         val ranked = rankCandidates(
             candidates = listOf("愛", "亜", "相手", "合い", "挨拶"),
             input = "あい",
             readings = listOf("あい", "あ", "あいて", "あい", "あいさつ"),
         )
 
-        assertEquals(listOf("愛", "合い", "亜", "相手", "挨拶"), ranked)
+        assertEquals(listOf("愛", "合い", "相手", "挨拶", "亜"), ranked)
+    }
+
+    @Test
+    fun rankCandidates_keepsFirstInflectedCandidateAndLiteralInputAmongConversions() {
+        val ranked = rankCandidates(
+            candidates = listOf("今日は", "きょうは", "教は", "教派", "強は", "今日は晴れ"),
+            input = "きょうは",
+            readings = listOf("きょう", "きょう", "きょう", "きょうは", "きょう", "きょうははれ"),
+        )
+
+        assertEquals(listOf("今日は", "きょうは", "教派", "今日は晴れ", "教は", "強は"), ranked)
+    }
+
+    @Test
+    fun rankCandidates_requiresReadingPrefixAndMatchingSuffixForFirstCandidate() {
+        for ((value, reading) in listOf("京は" to "みやこ", "今日" to "きょう")) {
+            val ranked = rankCandidates(
+                candidates = listOf(value, "今日は晴れ", "教派"),
+                input = "きょうは",
+                readings = listOf(reading, "きょうははれ", "きょうは"),
+            )
+
+            assertEquals(listOf("教派", "今日は晴れ", value), ranked)
+        }
+    }
+
+    @Test
+    fun rankCandidates_keepsUnrelatedLongReadingBehindCompletionsEvenWithPriority() {
+        val ranked = rankWithPrior(
+            candidates = listOf("亜", "青空", "相手", "愛"),
+            input = "あい",
+            readings = listOf("あ", "あおぞら", "あいて", "あい"),
+            tsv = "あおぞら\t青空\t3",
+        )
+
+        assertEquals(listOf("愛", "相手", "青空", "亜"), ranked)
     }
 
     @Test
@@ -203,9 +239,7 @@ class HiraganaPredictionSupportTest {
     }
 
     @Test
-    fun rankCandidates_keepsItteHomophones_whenContentReadingIsShorter() {
-        // Mozc stores the content reading 「いっ」 for 言って / 云って.
-        // Same-length readings stay first. This order is only an auxiliary sort.
+    fun rankCandidates_leavesNonLeadingShortReadingsInLastGroupWithoutFullInputPrior() {
         val ranked = rankCandidates(
             candidates = listOf("行って", "いって", "イッテ", "言って", "云って"),
             input = "いって",
@@ -213,6 +247,18 @@ class HiraganaPredictionSupportTest {
         )
 
         assertEquals(listOf("行って", "いって", "イッテ", "言って", "云って"), ranked)
+    }
+
+    @Test
+    fun rankCandidates_usesFullInputPriorityInsteadOfShortReadingPriority() {
+        val ranked = rankWithPrior(
+            candidates = listOf("行って", "いって", "イッテ", "言って", "云って"),
+            input = "いって",
+            readings = listOf("いって", "いって", "いって", "いっ", "いっ"),
+            tsv = "いって\t言って\t1\nいっ\t言って\t3",
+        )
+
+        assertEquals(listOf("行って", "いって", "言って", "イッテ", "云って"), ranked)
     }
 
     @Test
