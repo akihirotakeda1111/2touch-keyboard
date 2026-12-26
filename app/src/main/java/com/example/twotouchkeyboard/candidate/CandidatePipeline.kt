@@ -44,6 +44,17 @@ class CandidatePipeline(
         }
     }
 
+    /** 通常の候補を並べ終えた後、全文を入力中のときだけ吹き出しに併記する。 */
+    fun completionFor(
+        mode: InputMode,
+        composing: String,
+        target: String,
+        ranked: List<ConversionCandidate>,
+    ): String? {
+        if (mode != InputMode.HIRAGANA || target != composing) return null
+        return HiraganaPredictionSupport.completionFor(ranked, target, getJapanesePriority)?.value
+    }
+
     private fun prepareJapanese(
         input: String,
         candidates: List<ConversionCandidate>,

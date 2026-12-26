@@ -5,10 +5,41 @@ import com.example.mozcengine.JapaneseCandidatePrior
 import com.example.twotouchkeyboard.ConversionSession
 import com.example.twotouchkeyboard.InputMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CandidatePipelineTest {
     private val pipeline = CandidatePipeline(getJapanesePriority = { _, _ -> 0 })
+
+    @Test
+    fun completion_usesTheFinalReadingAndKeepsTheCandidateBarIntact() {
+        val prior = JapaneseCandidatePrior.parse(
+            "ありが\t有難\t0\tadd\nありがとう\tありがとう\t3\nありがとうございます\tありがとうございます\t2",
+        )
+        val pipeline = CandidatePipeline(
+            getJapanesePriority = prior::priorityOf,
+            getDictionaryCandidates = { listOf(ConversionCandidate("ありがとう", it)) },
+            getAdditionalCandidates = prior::additionalCandidatesFor,
+        )
+        val ranked = pipeline.prepare(InputMode.HIRAGANA, "ありが", listOf(
+            ConversionCandidate("有りが", "ありが"),
+            ConversionCandidate("ありがとう", "ありがとう"),
+            ConversionCandidate("ありがとうございます", "ありがとうございます"),
+        ))
+
+        assertEquals("ありがとうございます", pipeline.completionFor(InputMode.HIRAGANA, "ありが", "ありが", ranked))
+        assertEquals(listOf("ありがとう", "有りが", "有難", "ありがとうございます"), ranked.map { it.value })
+        assertEquals("ありが", ranked.first().reading)
+    }
+
+    @Test
+    fun completion_skipsPartialConversionAndNonJapaneseModes() {
+        val pipeline = CandidatePipeline(getJapanesePriority = { _, _ -> error("Unexpected lookup") })
+        val ranked = listOf(ConversionCandidate("ありがとうございます", "ありがとうございます"))
+        assertNull(pipeline.completionFor(InputMode.HIRAGANA, "ありがたく", "ありが", ranked))
+        assertNull(pipeline.completionFor(InputMode.ALPHABET, "ありが", "ありが", ranked))
+        assertNull(pipeline.completionFor(InputMode.NUMBER, "ありが", "ありが", ranked))
+    }
 
     @Test
     fun japanese_ordersOrdinaryCandidatesThenCompletionsThenShorterReadings() {

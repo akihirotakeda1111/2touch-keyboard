@@ -13,6 +13,8 @@ class ConversionSession {
     private var selectedIndex: Int = 0
     private var active: Boolean = false
     private var conversionEnd: Int = 0
+    var completion: String? = null
+        private set
 
     val isActive: Boolean
         get() = active && candidates.isNotEmpty()
@@ -41,14 +43,19 @@ class ConversionSession {
         return composing.substring(end)
     }
 
-    fun setCandidates(newCandidates: List<String>) {
+    fun setCandidates(newCandidates: List<String>, completion: String? = null) {
         candidates = newCandidates
+        this.completion = completion
         if (selectedIndex >= candidates.size) {
             selectedIndex = 0
         }
         if (candidates.isEmpty()) {
             active = false
         }
+    }
+
+    fun dismissCompletion() {
+        completion = null
     }
 
     fun activate(composingLength: Int) {
@@ -65,6 +72,7 @@ class ConversionSession {
 
     fun clear() {
         candidates = emptyList()
+        completion = null
         selectedIndex = 0
         active = false
         conversionEnd = 0
