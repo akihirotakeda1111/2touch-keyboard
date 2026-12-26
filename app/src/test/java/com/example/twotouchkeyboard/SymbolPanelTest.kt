@@ -23,24 +23,22 @@ class SymbolPanelTest {
     }
 
     @Test
-    fun layout_placesTwentyThreeSymbolsInFourBySixLeavingCloseCellEmpty() {
-        assertEquals(4, SymbolPanel.COLUMN_COUNT)
-        assertEquals(6, SymbolPanel.ROW_COUNT)
+    fun layout_placesTwentyThreeSymbolsInSixByFourLeavingCloseCellEmpty() {
+        assertEquals(6, SymbolPanel.COLUMN_COUNT)
+        assertEquals(4, SymbolPanel.ROW_COUNT)
         assertEquals(23, SymbolPanel.keys.size)
-        assertEquals(3, SymbolPanel.CLOSE_COLUMN)
-        assertEquals(5, SymbolPanel.CLOSE_ROW)
+        assertEquals(5, SymbolPanel.CLOSE_COLUMN)
+        assertEquals(3, SymbolPanel.CLOSE_ROW)
     }
 
     @Test
     fun hiraganaMode_usesFullWidthSymbols() {
         assertEquals(
             listOf(
-                listOf("、", "。", "，", "．"),
-                listOf("！", "？", "：", "；"),
-                listOf("（", "）", "｛", "｝"),
-                listOf("－", "＿", "＋", "＝"),
-                listOf("＠", "＃", "＆", "＄"),
-                listOf("＊", "／", "・"),
+                listOf("、", "。", "，", "．", "！", "？"),
+                listOf("：", "；", "（", "）", "｛", "｝"),
+                listOf("－", "＿", "＋", "＝", "＠", "＃"),
+                listOf("＆", "＄", "＊", "／", "・"),
             ),
             SymbolPanel.rowsFor(InputMode.HIRAGANA),
         )
@@ -49,12 +47,10 @@ class SymbolPanelTest {
     @Test
     fun alphabetAndNumberModes_useHalfWidthSymbols() {
         val halfWidth = listOf(
-            listOf("､", "｡", ",", "."),
-            listOf("!", "?", ":", ";"),
-            listOf("(", ")", "{", "}"),
-            listOf("-", "_", "+", "="),
-            listOf("@", "#", "&", "$"),
-            listOf("*", "/", "･"),
+            listOf("､", "｡", ",", ".", "!", "?"),
+            listOf(":", ";", "(", ")", "{", "}"),
+            listOf("-", "_", "+", "=", "@", "#"),
+            listOf("&", "$", "*", "/", "･"),
         )
 
         assertEquals(halfWidth, SymbolPanel.rowsFor(InputMode.ALPHABET))

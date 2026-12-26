@@ -3,10 +3,11 @@
     android:id="@+id/candidate_text"
     android:layout_width="wrap_content"
     android:layout_height="match_parent"
-    android:background="?android:attr/selectableItemBackground"
+    android:background="@drawable/candidate_chip_background"
     android:gravity="center"
-    android:minHeight="40dp"
-    android:paddingHorizontal="16dp"
-    android:paddingVertical="8dp"
+    android:minWidth="@dimen/candidate_min_width"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:maxLines="1"
     android:textColor="@color/candidate_text"
-    android:textSize="16sp" />
+    android:textSize="17sp" />

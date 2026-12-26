@@ -66,20 +66,39 @@ class LandscapeInputRotationTest {
     }
 
     @Test
+    fun modeKeyShowsNextModeAndNumbersAreNotRepeated() {
+        assertEquals("あ→A", label(R.id.key_star))
+        assertEquals("空白", label(R.id.key_space))
+        press(R.id.key_star)
+        idle()
+        assertEquals("A→1", label(R.id.key_star))
+        assertTrue(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
+        press(R.id.key_star)
+        idle()
+        assertEquals("1→あ", label(R.id.key_star))
+        assertEquals("1", label(R.id.key_1))
+        assertFalse(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
+    }
+
+    @Test
     fun rotation_keepsTwoTouchFirstStrokeWaiting() {
+        assertTrue(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
         press(R.id.key_1)
         idle()
+        assertFalse(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
         assertEquals("い", label(R.id.key_2))
         assertEquals("Ａ", label(R.id.key_6))
 
         rotate()
 
+        assertFalse(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
         assertEquals("い", label(R.id.key_2))
         assertEquals("Ａ", label(R.id.key_6))
         assertEquals("Ｅ", label(R.id.key_0))
 
         press(R.id.key_2)
         idle()
+        assertTrue(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
         assertEquals("か", label(R.id.key_2))
         assertEquals("は", label(R.id.key_6))
         assertEquals("わ", label(R.id.key_0))
@@ -278,7 +297,7 @@ class LandscapeInputRotationTest {
         )
         val container = candidatesOfCurrentKeyboard()
         val selected = (0 until container.childCount).map { container.getChildAt(it) }
-            .first { (it.background as? ColorDrawable)?.color == selectedColor }
+            .first { (it.background.current as? ColorDrawable)?.color == selectedColor }
         return selected.findViewById<android.widget.TextView>(R.id.candidate_text).text.toString()
     }
 

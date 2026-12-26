@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 縦横のキーボード共通。候補と編集操作の切り替え時も高さを保つ。 -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <com.example.twotouchkeyboard.CandidateScrollView
+        android:id="@+id/candidate_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/candidate_bar_height"
+        android:background="@color/candidate_bar_background"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/candidate_container"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+
+    </com.example.twotouchkeyboard.CandidateScrollView>
+
+</merge>

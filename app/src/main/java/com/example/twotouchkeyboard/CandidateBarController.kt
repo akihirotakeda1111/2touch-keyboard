@@ -3,10 +3,10 @@ package com.example.twotouchkeyboard
 import android.content.Context
 import android.content.Intent
 import android.view.LayoutInflater
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.view.doOnLayout
 
 enum class CandidateBarAction {
     OPEN_SETTINGS,
@@ -38,9 +38,21 @@ object CandidateBarActions {
  */
 class CandidateBarController(
     private val container: LinearLayout,
-    private val scrollView: HorizontalScrollView,
+    private val scrollView: CandidateScrollView,
     private val onAction: (CandidateBarAction) -> Unit,
 ) {
+    private var displayedCandidates: List<String> = emptyList()
+    private var displayedActions: List<CandidateBarActionSpec>? = null
+    private var highlightedIndex = -1
+    private var selectCandidate: ((String) -> Unit)? = null
+    private var availableCandidates: List<String> = emptyList()
+
+    /** 読みや変換範囲が変わったら、押下中の古い候補も確定させない。 */
+    fun invalidateSelection() {
+        selectCandidate = null
+        scrollView.cancelPendingRender()
+    }
+
     fun refresh(
         candidates: List<String>,
         selectedIndex: Int,
@@ -49,84 +61,89 @@ class CandidateBarController(
         onCandidateSelected: (String) -> Unit,
         actions: List<CandidateBarActionSpec> = CandidateBarActions.idle,
     ) {
-        if (candidates.isNotEmpty()) {
-            renderCandidates(
-                candidates = candidates,
-                selectedIndex = selectedIndex,
-                highlightSelection = highlightSelection,
-                selectionActive = selectionActive,
-                onCandidateSelected = onCandidateSelected,
-            )
-        } else {
-            renderFunctionActions(actions)
+        availableCandidates = candidates
+        if (candidates.isEmpty()) selectCandidate = null
+        scrollView.renderWhenIdle {
+            if (candidates.isEmpty()) {
+                if (displayedActions != actions) renderFunctionActions(actions)
+            } else {
+                // 新しい読みでは先頭へ戻し、同じ読みの再取得では横スライド位置を保つ。
+                if (selectCandidate == null) scrollView.scrollTo(0, 0)
+                selectCandidate = onCandidateSelected
+                val index = if (highlightSelection && selectionActive) selectedIndex else -1
+                renderCandidates(candidates, index)
+            }
         }
     }
 
-    private fun renderCandidates(
-        candidates: List<String>,
-        selectedIndex: Int,
-        highlightSelection: Boolean,
-        selectionActive: Boolean,
-        onCandidateSelected: (String) -> Unit,
-    ) {
-        container.removeAllViews()
-        val context = container.context
-        val inflater = LayoutInflater.from(context)
-        val scrollIndex = if (highlightSelection) selectedIndex else -1
-
-        candidates.forEachIndexed { index, candidate ->
-            val itemView = inflater.inflate(R.layout.suggest_item, container, false)
-            val textView = itemView.findViewById<TextView>(R.id.candidate_text)
-            textView.text = candidate
-
-            if (highlightSelection && selectionActive && index == selectedIndex) {
-                itemView.setBackgroundColor(
-                    ContextCompat.getColor(context, R.color.candidate_selected_background),
-                )
-                textView.setTextColor(
-                    ContextCompat.getColor(context, R.color.candidate_selected_text),
-                )
-            } else {
-                itemView.setBackgroundResource(R.drawable.candidate_chip_background)
-                textView.setTextColor(
-                    ContextCompat.getColor(context, R.color.candidate_text),
-                )
+    private fun renderCandidates(candidates: List<String>, index: Int) {
+        if (displayedCandidates != candidates) {
+            displayedCandidates = candidates
+            displayedActions = null
+            highlightedIndex = -1
+            container.removeAllViews()
+            val inflater = LayoutInflater.from(container.context)
+            candidates.forEach { candidate ->
+                val item = inflater.inflate(R.layout.suggest_item, container, false) as TextView
+                item.text = candidate
+                item.setOnClickListener {
+                    if (it.parent === container && candidate in availableCandidates) {
+                        selectCandidate?.invoke(candidate)
+                    }
+                }
+                addItem(item)
             }
-
-            textView.setOnClickListener {
-                onCandidateSelected(candidate)
-            }
-            container.addView(itemView)
         }
 
-        if (scrollIndex >= 0) {
-            scrollToSelectedCandidate(scrollIndex)
+        // プレビューの再通知では手動でスライドした位置を変えない。
+        if (highlightedIndex == index) return
+        if (highlightedIndex >= 0) setHighlighted(highlightedIndex, false)
+        highlightedIndex = index
+        if (index < 0) return
+        setHighlighted(index, true)
+        container.doOnLayout {
+            if (highlightedIndex != index || scrollView.touching) return@doOnLayout
+            val child = container.getChildAt(index) ?: return@doOnLayout
+            val left = scrollView.scrollX
+            val width = scrollView.width
+            when {
+                child.left < left || child.width >= width -> scrollView.scrollTo(child.left, 0)
+                child.right > left + width -> scrollView.scrollTo(child.right - width, 0)
+            }
         }
+    }
+
+    private fun setHighlighted(index: Int, highlighted: Boolean) {
+        val item = container.getChildAt(index) as? TextView ?: return
+        item.isSelected = highlighted
+        val color = if (highlighted) R.color.candidate_selected_text else R.color.candidate_text
+        item.setTextColor(item.context.getColor(color))
     }
 
     private fun renderFunctionActions(actions: List<CandidateBarActionSpec>) {
+        displayedActions = actions
+        displayedCandidates = emptyList()
+        highlightedIndex = -1
         container.removeAllViews()
         val inflater = LayoutInflater.from(container.context)
         actions.forEach { spec ->
-            val itemView = inflater.inflate(R.layout.candidate_bar_action_item, container, false)
-            val textView = itemView.findViewById<TextView>(R.id.candidate_bar_action_text)
-            textView.setText(spec.labelRes)
-            textView.tag = spec.action
-            textView.setOnClickListener {
-                onAction(spec.action)
+            val item = inflater.inflate(R.layout.candidate_bar_action_item, container, false) as TextView
+            item.setText(spec.labelRes)
+            item.tag = spec.action
+            item.setOnClickListener {
+                if (it.parent === container && availableCandidates.isEmpty()) onAction(spec.action)
             }
-            container.addView(itemView)
+            addItem(item)
         }
-        // 変換候補のスクロール位置を引き継ぐと、先頭の機能キーが画面外に残る。
         scrollView.scrollTo(0, 0)
     }
 
-    private fun scrollToSelectedCandidate(selectedIndex: Int) {
-        scrollView.post {
-            val child = container.getChildAt(selectedIndex) ?: return@post
-            val scrollX = child.left - (scrollView.width - child.width) / 2
-            scrollView.smoothScrollTo(scrollX.coerceAtLeast(0), 0)
+    private fun addItem(item: TextView) {
+        // 区切り線をタップできない隙間にせず、項目の内側に描く。
+        if (container.childCount > 0) {
+            item.foreground = AppCompatResources.getDrawable(item.context, R.drawable.candidate_divider)
         }
+        container.addView(item)
     }
 }
 
