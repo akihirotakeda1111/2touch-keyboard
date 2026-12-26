@@ -46,6 +46,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private lateinit var coordinator: KeyboardInputCoordinator
     private lateinit var candidateBarController: CandidateBarController
+    private var selectionActionsEnabled = true
     private var completionPopup: CompletionPopup? = null
     private lateinit var settingsRepository: SettingsRepository
 
@@ -174,6 +175,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             scrollView = candidateScroll,
             onAction = ::onCandidateBarAction,
         )
+        candidateBarController.selectionActionsEnabled = selectionActionsEnabled
         keyboardFlipper = keyboardView.findViewById(R.id.keyboard_flipper)
 
         val createdCoordinator = !::coordinator.isInitialized
@@ -1070,9 +1072,10 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         orientationFieldBefore = ComposingSpanRestore.FieldObservation.Unavailable
     }
 
-    private fun beginInputStart(restarting: Boolean) {
+    private fun beginInputStart(info: EditorInfo?, restarting: Boolean) {
         if (inputStartPairOpen) return
         inputStartPairOpen = true
+        updateEditorSelection(info?.initialSelStart ?: -1, info?.initialSelEnd ?: -1)
         if (!restarting) {
             inputSessionId += 1
             clearOrientationRestore()
@@ -1254,12 +1257,32 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         completionPopup?.dismiss()
         super.onStartInput(attribute, restarting)
         inputStartPairOpen = false
-        beginInputStart(restarting)
+        beginInputStart(attribute, restarting)
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        updateEditorSelection(newSelStart, newSelEnd)
+    }
+
+    private fun updateEditorSelection(start: Int, end: Int) {
+        // 選択位置が不明なエディタでは、コピー・切り取りの可否を入力先に委ねる。
+        selectionActionsEnabled = start < 0 || end < 0 || start != end
+        if (::candidateBarController.isInitialized) {
+            candidateBarController.selectionActionsEnabled = selectionActionsEnabled
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        beginInputStart(restarting)
+        beginInputStart(info, restarting)
         try {
             if (!::coordinator.isInitialized) return
             if (orientationHandoff.consumeIfSameSession(inputSessionId, restarting)) {

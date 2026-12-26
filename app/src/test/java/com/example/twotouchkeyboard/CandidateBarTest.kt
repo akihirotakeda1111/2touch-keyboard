@@ -8,8 +8,10 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -25,6 +27,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class CandidateBarControllerTest {
@@ -53,17 +57,78 @@ class CandidateBarControllerTest {
     }
 
     @Test
-    fun noCandidates_showsSettingsAction() {
+    fun noCandidates_showsJapaneseEditingLabelsAndSettingsIcon() {
         refresh()
 
         assertEquals(5, candidateContainer.childCount)
-        val action = actionViewAt(0)
-        assertEquals(context.getString(R.string.key_select_all), action.text.toString())
+        assertEquals(
+            listOf("全選択", "コピー", "切り取り", "貼り付け"),
+            (0..3).map { (actionViewAt(it) as TextView).text.toString() },
+        )
+        val action = actionViewAt(0) as TextView
         assertEquals(CandidateBarAction.SELECT_ALL, action.tag)
-        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, action.layoutParams.width)
+        assertEquals(1f, (action.layoutParams as LinearLayout.LayoutParams).weight, 0f)
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, action.layoutParams.height)
         assertEquals(Gravity.CENTER, action.gravity)
+        val settings = actionViewAt(4) as ImageButton
+        assertTrue(settings.drawable != null)
+        assertEquals("設定", settings.contentDescription)
         assertNull(candidateContainer.findViewById(R.id.candidate_text))
+    }
+
+    @Test
+    @Config(qualifiers = "ja-rJP-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun editingKeys_shareAvailableWidthAndKeepSettingsAtTheRightEdge() {
+        refresh()
+        for (width in listOf(320, 360, 411, 720)) {
+            measure(keyboardView, width)
+            layout(keyboardView)
+            assertEquals(width, candidateContainer.width)
+            val settings = actionViewAt(4)
+            assertEquals(48, settings.width)
+            assertEquals(48, settings.height)
+            assertEquals(width, settings.right)
+            val buttons = (0..3).map { actionViewAt(it) as TextView }
+            val widths = buttons.map { it.width }
+            assertEquals(width - 48, widths.sum())
+            assertTrue(widths.max() - widths.min() <= 1)
+            buttons.forEach {
+                assertEquals(1, it.lineCount)
+                assertEquals(it.text.length, it.layout.getLineEnd(0))
+                assertEquals(0, it.layout.getEllipsisCount(0))
+            }
+        }
+    }
+
+    @Test
+    fun selectionChanges_disableOnlyCopyAndCutWithoutReplacingKeys() {
+        refresh()
+        measure(keyboardView)
+        layout(keyboardView)
+        val keys = (0..4).map { actionViewAt(it) }
+        val positions = keys.map { it.left to it.right }
+        controller.selectionActionsEnabled = false
+        measure(keyboardView)
+        layout(keyboardView)
+        assertEquals(listOf(true, false, false, true, true), keys.map { it.isEnabled })
+        keys.forEachIndexed { index, key ->
+            assertSame(key, actionViewAt(index))
+            assertEquals(positions[index], key.left to key.right)
+        }
+        for (index in 1..2) {
+            val key = keys[index] as TextView
+            assertEquals(context.getColor(R.color.candidate_action_disabled_text), key.currentTextColor)
+            key.performClick()
+            assertNull(performedAction)
+        }
+        controller.selectionActionsEnabled = true
+        assertTrue(keys.all { it.isEnabled })
+        assertEquals(context.getColor(R.color.candidate_text), (keys[1] as TextView).currentTextColor)
+        keys[1].performClick()
+        assertEquals(CandidateBarAction.COPY, performedAction)
+        keys[2].performClick()
+        assertEquals(CandidateBarAction.CUT, performedAction)
     }
 
     @Test
@@ -85,7 +150,7 @@ class CandidateBarControllerTest {
         refresh()
 
         assertEquals(5, candidateContainer.childCount)
-        assertEquals(context.getString(R.string.key_select_all), actionViewAt(0).text.toString())
+        assertEquals(context.getString(R.string.key_select_all), (actionViewAt(0) as TextView).text.toString())
         assertEquals(CandidateBarAction.SELECT_ALL, actionViewAt(0).tag)
     }
 
@@ -113,7 +178,7 @@ class CandidateBarControllerTest {
 
         assertTrue(candidateContainer.width > scrollView.width)
         assertEquals(0, scrollView.scrollX)
-        assertEquals(context.getString(R.string.key_settings), actionViewAt(0).text.toString())
+        assertEquals(context.getString(R.string.key_settings), actionViewAt(0).contentDescription)
         assertEquals(0, actionViewAt(0).left)
         assertTrue(actionViewAt(0).right > scrollView.scrollX)
         assertTrue(actionViewAt(0).left < scrollView.scrollX + scrollView.width)
@@ -131,8 +196,8 @@ class CandidateBarControllerTest {
         assertEquals(2, candidateContainer.childCount)
         assertSame(candidateContainer, actionViewAt(0).parent)
         assertSame(candidateContainer, actionViewAt(1).parent)
-        assertEquals(context.getString(R.string.key_settings), actionViewAt(0).text.toString())
-        assertEquals(context.getString(R.string.key_symbols), actionViewAt(1).text.toString())
+        assertEquals(context.getString(R.string.key_settings), actionViewAt(0).contentDescription)
+        assertEquals(context.getString(R.string.key_symbols), actionViewAt(1).contentDescription)
         assertEquals(CandidateBarAction.OPEN_SETTINGS, actionViewAt(0).tag)
         assertEquals(CandidateBarAction.OPEN_SETTINGS, actionViewAt(1).tag)
     }
@@ -275,9 +340,7 @@ class CandidateBarControllerTest {
         )
     }
 
-    private fun actionViewAt(index: Int): TextView {
-        return candidateContainer.getChildAt(index) as TextView
-    }
+    private fun actionViewAt(index: Int): View = candidateContainer.getChildAt(index)
 
     private fun candidateTextAt(index: Int): String {
         return candidateContainer.getChildAt(index).findViewById<TextView>(R.id.candidate_text).text.toString()
@@ -296,6 +359,48 @@ class CandidateBarControllerTest {
 
 @RunWith(RobolectricTestRunner::class)
 class CandidateBarServiceTest {
+
+    @Test
+    fun selectionUpdates_followEditorAndSurviveCandidateVisibilityChanges() {
+        val service = Robolectric.buildService(TwoTouchKeyboardService::class.java).create().get()
+        try {
+            val info = EditorInfo().apply {
+                initialSelStart = 2
+                initialSelEnd = 2
+            }
+            service.onStartInput(info, false)
+            val keyboard = service.onCreateInputView()
+            val container = keyboard.findViewById<LinearLayout>(R.id.candidate_container)
+            fun assertSelectionActions(enabled: Boolean) {
+                assertEquals(enabled, container.findViewWithTag<View>(CandidateBarAction.COPY).isEnabled)
+                assertEquals(enabled, container.findViewWithTag<View>(CandidateBarAction.CUT).isEnabled)
+            }
+            assertSelectionActions(false)
+            service.onUpdateSelection(2, 2, 5, 1, -1, -1)
+            service.onStartInputView(info, false)
+            assertSelectionActions(true)
+
+            val session = conversionSession(service)
+            session.setCandidates(listOf("箸", "橋"))
+            refreshConversionUi(service)
+            service.onUpdateSelection(5, 1, 3, 3, 1, 3)
+            assertEquals(2, container.childCount)
+            assertTrue(container.getChildAt(1).isEnabled)
+            session.clear()
+            refreshConversionUi(service)
+            assertSelectionActions(false)
+
+            // 選択位置を提供しない入力先に移っても、前の無効状態を引き継がない。
+            service.onStartInput(EditorInfo(), false)
+            assertSelectionActions(true)
+            service.onUpdateSelection(-1, -1, 0, 0, -1, -1)
+            assertSelectionActions(false)
+            service.onUpdateSelection(0, 0, -1, -1, -1, -1)
+            assertSelectionActions(true)
+        } finally {
+            service.onDestroy()
+        }
+    }
 
     @Test
     fun idleKeyboard_showsEditingActionsDirectly() {
@@ -325,8 +430,8 @@ class CandidateBarServiceTest {
         val container = keyboard.findViewById<LinearLayout>(R.id.candidate_container)
 
         assertEquals(5, container.childCount)
-        val settingsKey = container.findViewWithTag<TextView>(CandidateBarAction.OPEN_SETTINGS)
-        assertEquals(context.getString(R.string.key_settings), settingsKey.text.toString())
+        val settingsKey = container.findViewWithTag<ImageButton>(CandidateBarAction.OPEN_SETTINGS)
+        assertEquals(context.getString(R.string.key_settings), settingsKey.contentDescription)
         assertEquals(CandidateBarAction.OPEN_SETTINGS, settingsKey.tag)
 
         settingsKey.performClick()
@@ -365,8 +470,8 @@ class CandidateBarServiceTest {
         refreshConversionUi(service)
 
         assertEquals(5, container.childCount)
-        val settingsKey = container.findViewWithTag<TextView>(CandidateBarAction.OPEN_SETTINGS)
-        assertEquals(context.getString(R.string.key_settings), settingsKey.text.toString())
+        val settingsKey = container.findViewWithTag<ImageButton>(CandidateBarAction.OPEN_SETTINGS)
+        assertEquals(context.getString(R.string.key_settings), settingsKey.contentDescription)
         assertEquals(CandidateBarAction.OPEN_SETTINGS, settingsKey.tag)
     }
 
