@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.mozcengine.ConversionCandidate
 import com.example.mozcengine.ConversionEngine
 import com.example.mozcengine.ConversionMode
+import com.example.mozcengine.JapaneseCandidatePrior
 import com.example.twotouchkeyboard.InputMode
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,6 +69,28 @@ class CandidateLearningCoordinatorTest {
         for (enabled in listOf(true, false)) {
             coordinator.learningEnabled = enabled
             assertEquals(candidates, pipeline.prepare(InputMode.HIRAGANA, "かんじ", candidates.map { ConversionCandidate(it) }).map { it.value })
+        }
+    }
+
+    @Test
+    fun japanese_bundledWordsAreAvailableIndependentlyOfLearning() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prior = JapaneseCandidatePrior.loadOrEmpty { context.assets.open(JapaneseCandidatePrior.ASSET_NAME) }
+        val pipeline = CandidatePipeline(
+            getUsageCount = coordinator::getUsageCount,
+            getJapanesePriority = prior::priorityOf,
+            getAdditionalCandidates = prior::additionalCandidatesFor,
+        )
+        for (enabled in listOf(true, false)) {
+            coordinator.learningEnabled = enabled
+            for ((reading, word) in listOf("わいふぁい" to "Wi-Fi", "ゆーえすびー" to "USB")) {
+                val first = ConversionCandidate(reading, reading)
+                val second = ConversionCandidate("別候補", reading)
+                assertEquals(
+                    listOf(first, ConversionCandidate(word, reading), second),
+                    pipeline.prepare(InputMode.HIRAGANA, reading, listOf(first, second)),
+                )
+            }
         }
     }
 }

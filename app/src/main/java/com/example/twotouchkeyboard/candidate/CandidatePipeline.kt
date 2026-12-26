@@ -15,6 +15,9 @@ class CandidatePipeline(
         JapaneseCandidatePrior.current().priorityOf(reading, value)
     },
     private val getDictionaryCandidates: (String) -> List<ConversionCandidate> = { emptyList() },
+    private val getAdditionalCandidates: (String) -> List<ConversionCandidate> = { reading ->
+        JapaneseCandidatePrior.current().additionalCandidatesFor(reading)
+    },
 ) {
     fun prepare(
         mode: InputMode,
@@ -29,15 +32,7 @@ class CandidatePipeline(
         if (input.isEmpty()) return emptyList()
 
         return when (mode) {
-            InputMode.HIRAGANA -> {
-                (getDictionaryCandidates(input) + HiraganaPredictionSupport.rankEligibleCandidates(
-                    candidates,
-                    input,
-                    getJapanesePriority,
-                )).distinctBy { it.value }.ifEmpty {
-                    listOf(ConversionCandidate(input, input))
-                }
-            }
+            InputMode.HIRAGANA -> prepareJapanese(input, candidates)
             InputMode.ALPHABET -> {
                 val byValue = candidates.groupBy { it.value }
                 val prepared = AlphabetPredictionSupport.prepareEnglishCandidates(
@@ -47,5 +42,30 @@ class CandidatePipeline(
             }
             InputMode.NUMBER -> candidates.ifEmpty { listOf(ConversionCandidate(input, input)) }
         }
+    }
+
+    private fun prepareJapanese(
+        input: String,
+        candidates: List<ConversionCandidate>,
+    ): List<ConversionCandidate> {
+        val ranked = HiraganaPredictionSupport.rankEligibleCandidates(candidates, input, getJapanesePriority)
+        val result = mutableListOf<ConversionCandidate>()
+        val seen = HashSet<String>()
+        getDictionaryCandidates(input).filterTo(result) { seen.add(it.value) }
+        val registeredCount = result.size
+        ranked.filterTo(result) { seen.add(it.value) }
+        if (result.isEmpty()) {
+            result.add(ConversionCandidate(input, input))
+            seen.add(input)
+        }
+
+        // Keep registered words and the first distinct engine candidate ahead of additions.
+        // An existing match keeps its original rank and reading, even when it is far down the list.
+        val additions = getAdditionalCandidates(input)
+        if (additions.isNotEmpty()) {
+            val missing = additions.filter { seen.add(it.value) }
+            result.addAll(minOf(registeredCount + 1, result.size), missing)
+        }
+        return result
     }
 }

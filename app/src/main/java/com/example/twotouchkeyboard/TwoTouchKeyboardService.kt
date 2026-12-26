@@ -100,11 +100,11 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             conversionEngine = conversionEngine,
             englishUsageStore = EnglishCandidateUsageStore(applicationContext),
         )
+        val japanesePrior = if (conversionEngine.isMozc) JapaneseCandidatePrior.current() else JapaneseCandidatePrior.EMPTY
         candidatePipeline = CandidatePipeline(
             getUsageCount = candidateLearningCoordinator::getUsageCount,
-            getJapanesePriority = { reading, value ->
-                if (conversionEngine.isMozc) JapaneseCandidatePrior.current().priorityOf(reading, value) else 0
-            },
+            getJapanesePriority = japanesePrior::priorityOf,
+            getAdditionalCandidates = japanesePrior::additionalCandidatesFor,
             getDictionaryCandidates = { reading ->
                 dictionarySnapshot.candidatesFor(reading)
             },

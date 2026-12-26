@@ -5,16 +5,21 @@ import android.util.Log
 import java.io.InputStream
 
 /**
- * Offline general-frequency table for Japanese conversion candidates.
+ * Offline priorities and optional exact-reading additions for Japanese conversion.
  *
- * Mozc still generates candidates; this table only reranks values it returned.
+ * Three-column rows only adjust the rank of candidates returned by Mozc.
+ * A fourth column of "add" also makes a missing candidate available.
  * The parser has no Android [Context] dependency so it can be unit-tested with
  * strings or streams. Asset loading is one-shot and never runs while ranking.
  */
 class JapaneseCandidatePrior private constructor(
     private val priorities: Map<String, Int>,
+    private val additions: Map<String, List<ConversionCandidate>>,
 ) {
-    fun isEmpty(): Boolean = priorities.isEmpty()
+    fun isEmpty(): Boolean = priorities.isEmpty() && additions.isEmpty()
+
+    fun additionalCandidatesFor(reading: String): List<ConversionCandidate> =
+        additions[reading].orEmpty()
 
     fun priorityOf(reading: String, candidate: String): Int {
         if (priorities.isEmpty() || reading.isEmpty() || candidate.isEmpty()) return 0
@@ -26,7 +31,7 @@ class JapaneseCandidatePrior private constructor(
         const val MIN_PRIORITY = 0
         const val MAX_PRIORITY = 3
 
-        val EMPTY = JapaneseCandidatePrior(emptyMap())
+        val EMPTY = JapaneseCandidatePrior(emptyMap(), emptyMap())
 
         private const val TAG = "JapaneseCandidatePrior"
         private const val KEY_SEPARATOR = '\u0001'
@@ -41,15 +46,21 @@ class JapaneseCandidatePrior private constructor(
 
         fun parseLines(lines: Sequence<String>): JapaneseCandidatePrior {
             val table = HashMap<String, Int>()
+            val additions = HashMap<String, MutableSet<ConversionCandidate>>()
             for (line in lines) {
                 val parsed = parseLine(line) ?: continue
+                if (parsed.addIfMissing) {
+                    additions.getOrPut(parsed.reading) { linkedSetOf() }
+                        .add(ConversionCandidate(parsed.candidate, parsed.reading))
+                }
                 val mapKey = key(parsed.reading, parsed.candidate)
                 val existing = table[mapKey] ?: MIN_PRIORITY
                 if (parsed.priority > existing) {
                     table[mapKey] = parsed.priority
                 }
             }
-            return if (table.isEmpty()) EMPTY else JapaneseCandidatePrior(table)
+            if (table.isEmpty() && additions.isEmpty()) return EMPTY
+            return JapaneseCandidatePrior(table, additions.mapValues { it.value.toList() })
         }
 
         fun loadOrEmpty(openStream: () -> InputStream): JapaneseCandidatePrior {
@@ -84,10 +95,14 @@ class JapaneseCandidatePrior private constructor(
             val priority = parts[2].trim().toIntOrNull() ?: return null
             if (reading.isEmpty() || candidate.isEmpty()) return null
 
+            // Preserve legacy priority clamping, but only add candidates from valid rows.
+            val addIfMissing = parts.size == 4 && parts[3].trim() == "add" &&
+                priority in MIN_PRIORITY..MAX_PRIORITY && reading.all { it in 'ぁ'..'ゖ' || it == 'ー' }
             return PriorEntry(
                 reading = reading,
                 candidate = candidate,
                 priority = priority.coerceIn(MIN_PRIORITY, MAX_PRIORITY),
+                addIfMissing = addIfMissing,
             )
         }
 
@@ -111,5 +126,6 @@ class JapaneseCandidatePrior private constructor(
         val reading: String,
         val candidate: String,
         val priority: Int,
+        val addIfMissing: Boolean,
     )
 }
