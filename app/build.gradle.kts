@@ -32,8 +32,8 @@ android {
         applicationId = "com.example.twotouchkeyboard"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3.1"
+        versionCode = 8
+        versionName = "1.3.2"
 
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
