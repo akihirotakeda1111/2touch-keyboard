@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="keyboard_background">#E0E0E0</color>
-    <color name="candidate_bar_background">#FFFFFF</color>
-    <color name="candidate_text">#212121</color>
-    <color name="candidate_selected_background">#1976D2</color>
-    <color name="candidate_selected_text">#FFFFFF</color>
-    <color name="candidate_divider">#BDBDBD</color>
-    <color name="key_background">#FFFFFF</color>
-    <color name="key_border">#BDBDBD</color>
-    <color name="key_pressed_background">#BDBDBD</color>
+    <color name="keyboard_background">#000000</color>
+    <color name="key_background">#24262B</color>
+    <color name="key_function_background">#15171B</color>
+    <color name="key_space_background">#172E4D</color>
+    <color name="key_enter_background">#245FBF</color>
+    <color name="key_pressed_background">#414F66</color>
+    <color name="key_text">#F3F5F8</color>
+    <color name="key_number_text">#A6ADBA</color>
+    <color name="key_function_text">#D9DEE7</color>
+    <color name="key_space_text">#A7CFFF</color>
+    <color name="key_enter_text">#FFFFFF</color>
+
+    <color name="candidate_bar_background">#101114</color>
+    <color name="candidate_text">@color/key_text</color>
+    <color name="candidate_selected_background">@color/key_enter_background</color>
+    <color name="candidate_selected_text">@color/key_enter_text</color>
+    <color name="candidate_divider">#31353E</color>
 </resources>
 

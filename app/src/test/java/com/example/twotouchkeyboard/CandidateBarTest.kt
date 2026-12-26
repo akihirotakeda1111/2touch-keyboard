@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -162,16 +163,16 @@ class CandidateBarControllerTest {
 
         val expected = ContextCompat.getColor(context, R.color.candidate_selected_background)
         val selected = candidateContainer.getChildAt(1)
-        assertTrue(selected.background is ColorDrawable)
-        assertEquals(expected, (selected.background as ColorDrawable).color)
-        assertTrue(candidateContainer.getChildAt(0).background !is ColorDrawable)
+        assertTrue(selected.isSelected)
+        assertEquals(expected, (selected.background.current as ColorDrawable).color)
+        assertFalse(candidateContainer.getChildAt(0).isSelected)
     }
 
     @Test
     fun previewCandidates_areNotHighlighted() {
         refresh(candidates = listOf("あ"), selectedIndex = 0, highlightSelection = true, selectionActive = false)
 
-        assertTrue(candidateContainer.getChildAt(0).background !is ColorDrawable)
+        assertFalse(candidateContainer.getChildAt(0).isSelected)
     }
 
     @Test

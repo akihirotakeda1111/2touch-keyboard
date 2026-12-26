@@ -11,7 +11,6 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.Button
-import android.widget.HorizontalScrollView
 import android.widget.ViewFlipper
 import androidx.core.view.ViewCompat
 import androidx.core.view.updatePadding
@@ -164,7 +163,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
 
-        val candidateScroll = keyboardView.findViewById<HorizontalScrollView>(R.id.candidate_scroll)
+        val candidateScroll = keyboardView.findViewById<CandidateScrollView>(R.id.candidate_scroll)
         completionPopup = CompletionPopup(candidateScroll, ::applyCompletion)
         candidateScroll.setOnScrollChangeListener { _, x, _, oldX, _ ->
             // 先頭候補への自動スクロールでは閉じない。
@@ -630,9 +629,14 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             conversionSession.activate(composing.length)
         }
 
+        val previousEnd = conversionSession.getConversionEnd()
         conversionSession.moveConversionEnd(direction, composing.length)
+        if (conversionSession.getConversionEnd() != previousEnd) {
+            candidateBarController.invalidateSelection()
+            dismissCompletion()
+        }
         requestConversion(composing)
-        refreshConversionUi()
+        scheduleKeyLabelUpdate()
     }
 
     private fun refreshConversionUi() {
@@ -707,7 +711,8 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private fun onComposingTextChanged(composingText: String) {
         if (composingText != lastComposingTextForConversion) {
-            // 次の変換結果を待つ間に古い読みの補完を確定させない。
+            // 次の変換結果を待つ間に古い読みの候補や補完を確定させない。
+            if (::candidateBarController.isInitialized) candidateBarController.invalidateSelection()
             dismissCompletion()
         }
         if (!coordinator.isConversionEnabled()) {
@@ -937,6 +942,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         lastComposingTextForConversion = suffix
 
         if (suffix.isNotEmpty()) {
+            candidateBarController.invalidateSelection()
             conversionSession.resetConversionEnd(suffix.length)
             requestConversion(suffix, activateOnResult = true)
         } else {
@@ -986,7 +992,9 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         if (forceAll) {
             displayedKeyLabels.clear()
         }
+        val showNumbers = coordinator.getInputMode() != InputMode.NUMBER && !coordinator.isMidCharacterInput()
         keyButtons.forEach { (key, button) ->
+            if (button is DigitKeyButton) button.showNumber = showNumbers
             val newLabel = getKeyLabel(key)
             val previousLabel = displayedKeyLabels[key]
             if (forceAll || previousLabel != newLabel) {
@@ -1005,8 +1013,16 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         if (key == KeyboardKey.TextModifier) {
             return coordinator.getTextModifierLabel()
         }
-        if (key == KeyboardKey.Space && shouldShowConversionKey()) {
-            return getString(R.string.key_conversion)
+        if (key == KeyboardKey.Star && coordinator.isModeSwitchEnabled()) {
+            val label = when (coordinator.getInputMode()) {
+                InputMode.HIRAGANA -> R.string.key_mode_hiragana
+                InputMode.ALPHABET -> R.string.key_mode_alphabet
+                InputMode.NUMBER -> R.string.key_mode_number
+            }
+            return getString(label)
+        }
+        if (key == KeyboardKey.Space) {
+            return getString(if (shouldShowConversionKey()) R.string.key_conversion else R.string.key_space)
         }
         if (key == KeyboardKey.Enter && shouldShowEnterConfirmLabel()) {
             return getString(R.string.key_confirm)

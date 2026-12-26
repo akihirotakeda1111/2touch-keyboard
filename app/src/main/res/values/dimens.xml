@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 外周余白。縦は候補48 + 余白16 + 5行×64 = 384dp。横は3行で 256dp。 -->
+    <!-- 候補48 + 上下余白16 + 1段64。縦4段で320dp、横3段で256dp。 -->
     <dimen name="keyboard_outer_padding">8dp</dimen>
-    <!-- キー間隔 1dp（隣接キー間は 2dp の隙間として keyboard_background が見える） -->
     <dimen name="keyboard_key_margin">1dp</dimen>
-    <!-- (320dp − 10dp margin) / 5 行 = 62dp。336dp フットプリント維持 -->
     <dimen name="keyboard_key_height">62dp</dimen>
-    <!-- 2 行分（62dp × 2 + 行間 2dp） -->
     <dimen name="keyboard_tall_key_height">126dp</dimen>
-    <dimen name="keyboard_key_stroke_width">0.5dp</dimen>
-    <!-- 候補バーは常時高さを確保し、背景は透過する（IME リサイズによるタップ欠落を防ぐ） -->
+    <!-- 縦の両端は余白込みで56dp。中央の3列で残りを均等に使う。 -->
+    <dimen name="keyboard_side_key_width">54dp</dimen>
+    <dimen name="key_number_size">11sp</dimen>
+    <dimen name="key_number_start">7dp</dimen>
+    <dimen name="key_number_top">4dp</dimen>
     <dimen name="candidate_bar_height">48dp</dimen>
+    <dimen name="candidate_min_width">72dp</dimen>
 </resources>

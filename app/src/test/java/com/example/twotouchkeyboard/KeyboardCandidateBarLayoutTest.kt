@@ -54,10 +54,10 @@ class KeyboardCandidateBarLayoutTest {
     }
 
     @Test
-    fun candidateScroll_usesOpaqueKeyboardBackground() {
+    fun candidateScroll_usesOpaqueCandidateBarBackground() {
         val background = candidateScroll.background
         assertTrue(background is ColorDrawable)
-        assertEquals(ContextCompat.getColor(context, R.color.keyboard_background), (background as ColorDrawable).color)
+        assertEquals(ContextCompat.getColor(context, R.color.candidate_bar_background), (background as ColorDrawable).color)
         assertEquals(255, background.alpha)
     }
 

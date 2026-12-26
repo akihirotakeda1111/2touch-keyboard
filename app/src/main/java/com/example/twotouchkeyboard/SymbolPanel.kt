@@ -3,7 +3,7 @@ package com.example.twotouchkeyboard
 /**
  * 記号パネルの配置と、入力モードごとの文字。
  *
- * 縦表示は4列×6行。横表示は同じ読み順を8列×3行へ広げる。
+ * 縦表示は6列×4行。横表示は同じ読み順を8列×3行へ広げる。
  * どちらも23マスが記号で、末尾は閉じるキー。段数は通常キーボードと揃える。
  * パネルを開いた時点の入力モードで表示と入力文字を決める。
  * ひらがなは全角、英字と数字は半角。
@@ -11,10 +11,10 @@ package com.example.twotouchkeyboard
  * 英字・数字モードの「、。・」は半角の「､｡･」。
  */
 object SymbolPanel {
-    const val COLUMN_COUNT = 4
-    const val ROW_COUNT = 6
-    const val CLOSE_COLUMN = 3
-    const val CLOSE_ROW = 5
+    const val COLUMN_COUNT = 6
+    const val ROW_COUNT = 4
+    const val CLOSE_COLUMN = COLUMN_COUNT - 1
+    const val CLOSE_ROW = ROW_COUNT - 1
     const val LANDSCAPE_COLUMN_COUNT = 8
     const val LANDSCAPE_ROW_COUNT = 3
     const val LANDSCAPE_CLOSE_COLUMN = 7
@@ -49,25 +49,25 @@ object SymbolPanel {
         key(R.id.symbol_key_ideographic_period, 1, 0, "\u3002", "\uFF61"), // 。 ｡
         key(R.id.symbol_key_comma, 2, 0, "\uFF0C", "\u002C"), // ， ,
         key(R.id.symbol_key_period, 3, 0, "\uFF0E", "\u002E"), // ． .
-        key(R.id.symbol_key_exclamation, 0, 1, "\uFF01", "\u0021"), // ！ !
-        key(R.id.symbol_key_question, 1, 1, "\uFF1F", "\u003F"), // ？ ?
-        key(R.id.symbol_key_colon, 2, 1, "\uFF1A", "\u003A"), // ： :
-        key(R.id.symbol_key_semicolon, 3, 1, "\uFF1B", "\u003B"), // ； ;
-        key(R.id.symbol_key_left_parenthesis, 0, 2, "\uFF08", "\u0028"), // （ (
-        key(R.id.symbol_key_right_parenthesis, 1, 2, "\uFF09", "\u0029"), // ） )
-        key(R.id.symbol_key_left_brace, 2, 2, "\uFF5B", "\u007B"), // ｛ {
-        key(R.id.symbol_key_right_brace, 3, 2, "\uFF5D", "\u007D"), // ｝ }
-        key(R.id.symbol_key_hyphen, 0, 3, "\uFF0D", "\u002D"), // － -
-        key(R.id.symbol_key_underscore, 1, 3, "\uFF3F", "\u005F"), // ＿ _
-        key(R.id.symbol_key_plus, 2, 3, "\uFF0B", "\u002B"), // ＋ +
-        key(R.id.symbol_key_equals, 3, 3, "\uFF1D", "\u003D"), // ＝ =
-        key(R.id.symbol_key_at, 0, 4, "\uFF20", "\u0040"), // ＠ @
-        key(R.id.symbol_key_hash, 1, 4, "\uFF03", "\u0023"), // ＃ #
-        key(R.id.symbol_key_ampersand, 2, 4, "\uFF06", "\u0026"), // ＆ &
-        key(R.id.symbol_key_dollar, 3, 4, "\uFF04", "\u0024"), // ＄ $
-        key(R.id.symbol_key_asterisk, 0, 5, "\uFF0A", "\u002A"), // ＊ *
-        key(R.id.symbol_key_slash, 1, 5, "\uFF0F", "\u002F"), // ／ /
-        key(R.id.symbol_key_middle_dot, 2, 5, "\u30FB", "\uFF65"), // ・ ･
+        key(R.id.symbol_key_exclamation, 4, 0, "\uFF01", "\u0021"), // ！ !
+        key(R.id.symbol_key_question, 5, 0, "\uFF1F", "\u003F"), // ？ ?
+        key(R.id.symbol_key_colon, 0, 1, "\uFF1A", "\u003A"), // ： :
+        key(R.id.symbol_key_semicolon, 1, 1, "\uFF1B", "\u003B"), // ； ;
+        key(R.id.symbol_key_left_parenthesis, 2, 1, "\uFF08", "\u0028"), // （ (
+        key(R.id.symbol_key_right_parenthesis, 3, 1, "\uFF09", "\u0029"), // ） )
+        key(R.id.symbol_key_left_brace, 4, 1, "\uFF5B", "\u007B"), // ｛ {
+        key(R.id.symbol_key_right_brace, 5, 1, "\uFF5D", "\u007D"), // ｝ }
+        key(R.id.symbol_key_hyphen, 0, 2, "\uFF0D", "\u002D"), // － -
+        key(R.id.symbol_key_underscore, 1, 2, "\uFF3F", "\u005F"), // ＿ _
+        key(R.id.symbol_key_plus, 2, 2, "\uFF0B", "\u002B"), // ＋ +
+        key(R.id.symbol_key_equals, 3, 2, "\uFF1D", "\u003D"), // ＝ =
+        key(R.id.symbol_key_at, 4, 2, "\uFF20", "\u0040"), // ＠ @
+        key(R.id.symbol_key_hash, 5, 2, "\uFF03", "\u0023"), // ＃ #
+        key(R.id.symbol_key_ampersand, 0, 3, "\uFF06", "\u0026"), // ＆ &
+        key(R.id.symbol_key_dollar, 1, 3, "\uFF04", "\u0024"), // ＄ $
+        key(R.id.symbol_key_asterisk, 2, 3, "\uFF0A", "\u002A"), // ＊ *
+        key(R.id.symbol_key_slash, 3, 3, "\uFF0F", "\u002F"), // ／ /
+        key(R.id.symbol_key_middle_dot, 4, 3, "\u30FB", "\uFF65"), // ・ ･
     )
 
     init {
@@ -148,7 +148,7 @@ object SymbolPanel {
             "Each symbol must be a single character."
         }
         require(column in 0 until COLUMN_COUNT && row in 0 until ROW_COUNT) {
-            "Symbol key is outside the 4x6 grid."
+            "Symbol key is outside the portrait grid."
         }
         return Key(viewId, column, row, fullWidth, halfWidth)
     }

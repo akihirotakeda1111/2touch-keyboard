@@ -34,7 +34,7 @@ class SymbolPanelLayoutTest {
     }
 
     @Test
-    fun symbolGrid_placesFullWidthSymbolsAndCloseInFourBySix() {
+    fun symbolGrid_placesFullWidthSymbolsAndCloseInSixByFour() {
         assertEquals(SymbolPanel.COLUMN_COUNT, symbolGrid.columnCount)
         assertEquals(SymbolPanel.ROW_COUNT, symbolGrid.rowCount)
         assertEquals(SymbolPanel.keys.size + 1, symbolGrid.childCount)
@@ -52,23 +52,26 @@ class SymbolPanelLayoutTest {
     }
 
     @Test
-    fun symbolKeys_keepMainKeyboardKeySizeAndGrowByTwoRows() {
+    fun symbolKeys_haveEqualWidthsAndKeepMainKeyboardHeight() {
         val keyHeight = context.resources.getDimensionPixelSize(R.dimen.keyboard_key_height)
         val margin = context.resources.getDimensionPixelSize(R.dimen.keyboard_key_margin)
         val rowPitch = keyHeight + margin * 2
         val mainParams = mainKey.layoutParams as GridLayout.LayoutParams
 
-        assertTrue(mainKey.measuredWidth > 0)
+        val widths = mutableListOf<Int>()
         (SymbolPanel.keys.map { it.viewId } + R.id.symbol_key_close).forEach { viewId ->
             val button = symbolGrid.findViewById<Button>(viewId)
             val params = button.layoutParams as GridLayout.LayoutParams
-            assertEquals(mainKey.measuredWidth, button.measuredWidth)
+            widths += button.measuredWidth
             assertEquals(mainKey.measuredHeight, button.measuredHeight)
             assertEquals(mainParams.width, params.width)
             assertEquals(mainParams.height, params.height)
             assertEquals(mainKey.leftMargin(), button.leftMargin())
         }
+        assertTrue(widths.min() > 0)
+        assertTrue(widths.max() - widths.min() <= 1)
         assertEquals(SymbolPanel.ROW_COUNT * rowPitch, symbolGrid.measuredHeight)
+        assertEquals(mainGrid.measuredHeight, symbolGrid.measuredHeight)
     }
 
     private fun layout(grid: GridLayout, width: Int) {
