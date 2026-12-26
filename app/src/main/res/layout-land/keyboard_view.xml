@@ -101,25 +101,25 @@
                 android:text="6" />
 
             <Button
-                android:id="@+id/key_cursor_left"
-                style="@style/KeyboardCursorKey"
-                android:layout_column="4"
-                android:layout_row="1"
-                android:text="@string/key_cursor_left" />
-
-            <Button
-                android:id="@+id/key_space"
-                style="@style/KeyboardSpaceKey"
-                android:layout_column="5"
-                android:layout_row="1"
-                android:text="@string/key_space" />
-
-            <Button
                 android:id="@+id/key_text_modifier"
                 style="@style/KeyboardFunctionKey"
+                android:layout_column="4"
+                android:layout_row="1"
+                android:text="@string/key_text_modifier_kana" />
+
+            <Button
+                android:id="@+id/key_cursor_right"
+                style="@style/KeyboardCursorKey"
+                android:layout_column="5"
+                android:layout_row="1"
+                android:text="@string/key_cursor_right" />
+
+            <Button
+                android:id="@+id/key_cursor_left"
+                style="@style/KeyboardCursorKey"
                 android:layout_column="0"
                 android:layout_row="2"
-                android:text="@string/key_text_modifier_kana" />
+                android:text="@string/key_cursor_left" />
 
             <com.example.twotouchkeyboard.DigitKeyButton
                 android:id="@+id/key_7"
@@ -143,11 +143,11 @@
                 android:text="9" />
 
             <Button
-                android:id="@+id/key_cursor_right"
-                style="@style/KeyboardCursorKey"
+                android:id="@+id/key_space"
+                style="@style/KeyboardSpaceKey"
                 android:layout_column="4"
                 android:layout_row="2"
-                android:text="@string/key_cursor_right" />
+                android:text="@string/key_space" />
 
             <Button
                 android:id="@+id/key_enter"

@@ -65,11 +65,13 @@
                 android:text="@string/key_delete" />
 
             <Button
-                android:id="@+id/key_text_modifier"
-                style="@style/KeyboardSideKey"
+                android:id="@+id/key_cursor_left"
+                style="@style/KeyboardCursorKey"
                 android:layout_column="0"
                 android:layout_row="1"
-                android:text="@string/key_text_modifier_kana" />
+                android:layout_width="@dimen/keyboard_side_key_width"
+                android:layout_columnWeight="0"
+                android:text="@string/key_cursor_left" />
 
             <com.example.twotouchkeyboard.DigitKeyButton
                 android:id="@+id/key_4"
@@ -93,13 +95,13 @@
                 android:text="6" />
 
             <Button
-                android:id="@+id/key_space"
-                style="@style/KeyboardSpaceKey"
+                android:id="@+id/key_cursor_right"
+                style="@style/KeyboardCursorKey"
                 android:layout_column="4"
                 android:layout_row="1"
                 android:layout_width="@dimen/keyboard_side_key_width"
                 android:layout_columnWeight="0"
-                android:text="@string/key_space" />
+                android:text="@string/key_cursor_right" />
 
             <Button
                 android:id="@+id/key_star"
@@ -143,11 +145,11 @@
                 android:text="@string/key_enter" />
 
             <Button
-                android:id="@+id/key_cursor_left"
-                style="@style/KeyboardCursorKey"
+                android:id="@+id/key_text_modifier"
+                style="@style/KeyboardFunctionKey"
                 android:layout_column="1"
                 android:layout_row="3"
-                android:text="@string/key_cursor_left" />
+                android:text="@string/key_text_modifier_kana" />
 
             <com.example.twotouchkeyboard.DigitKeyButton
                 android:id="@+id/key_0"
@@ -157,11 +159,11 @@
                 android:text="0" />
 
             <Button
-                android:id="@+id/key_cursor_right"
-                style="@style/KeyboardCursorKey"
+                android:id="@+id/key_space"
+                style="@style/KeyboardSpaceKey"
                 android:layout_column="3"
                 android:layout_row="3"
-                android:text="@string/key_cursor_right" />
+                android:text="@string/key_space" />
 
         </GridLayout>
 
