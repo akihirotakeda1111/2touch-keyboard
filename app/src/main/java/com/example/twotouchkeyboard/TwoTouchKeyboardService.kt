@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
 import android.widget.Button
 import android.widget.ViewFlipper
 import androidx.core.view.ViewCompat
@@ -46,6 +45,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private lateinit var coordinator: KeyboardInputCoordinator
     private lateinit var candidateBarController: CandidateBarController
+    private var selectionActionsEnabled = true
     private var completionPopup: CompletionPopup? = null
     private lateinit var settingsRepository: SettingsRepository
 
@@ -174,6 +174,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             scrollView = candidateScroll,
             onAction = ::onCandidateBarAction,
         )
+        candidateBarController.selectionActionsEnabled = selectionActionsEnabled
         keyboardFlipper = keyboardView.findViewById(R.id.keyboard_flipper)
 
         val createdCoordinator = !::coordinator.isInitialized
@@ -1048,13 +1049,13 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         return coordinator.getComposingPreview().isNotEmpty()
     }
 
-    private fun finalizeInputState(connection: InputConnection? = currentInputConnection) {
+    private fun finalizeInputState() {
         if (!::coordinator.isInitialized) return
-        coordinator.bindInputConnection(connection)
-        if (connection != null) {
-            coordinator.commitComposingText(connection)
+        // 未確定範囲の確定は親クラスの onFinishInputView / onFinishInput に任せる。
+        // 空文字や確定済みの文字を再送すると、入力先の選択範囲を上書きしてしまう。
+        withoutEditorComposingSync {
+            coordinator.resetInputSession()
         }
-        coordinator.clearComposingState()
         resetConversionState()
         showMainKeyboard()
     }
@@ -1255,6 +1256,28 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         super.onStartInput(attribute, restarting)
         inputStartPairOpen = false
         beginInputStart(restarting)
+        // ビューの再表示時は古い EditorInfo が再利用されるため、初期位置は入力開始時だけ読む。
+        updateEditorSelection(attribute?.initialSelStart ?: -1, attribute?.initialSelEnd ?: -1)
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        updateEditorSelection(newSelStart, newSelEnd)
+    }
+
+    private fun updateEditorSelection(start: Int, end: Int) {
+        // 選択位置が不明なエディタでは、コピー・切り取りの可否を入力先に委ねる。
+        selectionActionsEnabled = start < 0 || end < 0 || start != end
+        if (::candidateBarController.isInitialized) {
+            candidateBarController.selectionActionsEnabled = selectionActionsEnabled
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -1301,10 +1324,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             super.onFinishInputView(finishingInput)
             return
         }
-        if (::coordinator.isInitialized) {
-            finalizeInputState()
-            coordinator.resetInputSession()
-        }
+        finalizeInputState()
         super.onFinishInputView(finishingInput)
     }
 

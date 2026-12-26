@@ -3,6 +3,7 @@ package com.example.twotouchkeyboard
 import android.content.Context
 import android.content.Intent
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
@@ -46,6 +47,13 @@ class CandidateBarController(
     private var highlightedIndex = -1
     private var selectCandidate: ((String) -> Unit)? = null
     private var availableCandidates: List<String> = emptyList()
+
+    var selectionActionsEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            updateSelectionActions()
+        }
 
     /** 読みや変換範囲が変わったら、押下中の古い候補も確定させない。 */
     fun invalidateSelection() {
@@ -127,18 +135,34 @@ class CandidateBarController(
         container.removeAllViews()
         val inflater = LayoutInflater.from(container.context)
         actions.forEach { spec ->
-            val item = inflater.inflate(R.layout.candidate_bar_action_item, container, false) as TextView
-            item.setText(spec.labelRes)
+            val item = if (spec.action == CandidateBarAction.OPEN_SETTINGS) {
+                inflater.inflate(R.layout.candidate_bar_settings_item, container, false).apply {
+                    contentDescription = context.getString(spec.labelRes)
+                }
+            } else {
+                val button = inflater.inflate(R.layout.candidate_bar_action_item, container, false) as TextView
+                button.setText(spec.labelRes)
+                button
+            }
             item.tag = spec.action
             item.setOnClickListener {
-                if (it.parent === container && availableCandidates.isEmpty()) onAction(spec.action)
+                if (it.isEnabled && it.parent === container && availableCandidates.isEmpty()) onAction(spec.action)
             }
             addItem(item)
         }
+        updateSelectionActions()
         scrollView.scrollTo(0, 0)
     }
 
-    private fun addItem(item: TextView) {
+    private fun updateSelectionActions() {
+        displayedActions?.forEachIndexed { index, spec ->
+            if (spec.action == CandidateBarAction.COPY || spec.action == CandidateBarAction.CUT) {
+                container.getChildAt(index).isEnabled = selectionActionsEnabled
+            }
+        }
+    }
+
+    private fun addItem(item: View) {
         // 区切り線をタップできない隙間にせず、項目の内側に描く。
         if (container.childCount > 0) {
             item.foreground = AppCompatResources.getDrawable(item.context, R.drawable.candidate_divider)

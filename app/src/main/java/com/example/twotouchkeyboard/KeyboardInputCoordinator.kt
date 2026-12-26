@@ -300,6 +300,9 @@ class KeyboardInputCoordinator(
             listener.onComposingTextUpdated("")
             return
         }
+        // 入力方式の初期化で空文字を再送すると、入力先の選択範囲を削除してしまう。
+        // 未確定文字を最後の1文字まで削除したときは空文字を送る。
+        if (text.isEmpty() && currentPreview.isEmpty()) return
         currentPreview = text
         listener.onComposingTextUpdated(text)
     }

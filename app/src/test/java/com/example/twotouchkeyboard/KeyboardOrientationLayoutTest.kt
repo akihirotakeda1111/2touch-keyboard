@@ -39,9 +39,9 @@ class PortraitKeyboardLayoutTest {
         assertEquals(18, grid.childCount)
         val rows = listOf(
             listOf(R.id.key_hash, R.id.key_1, R.id.key_2, R.id.key_3, R.id.key_delete),
-            listOf(R.id.key_text_modifier, R.id.key_4, R.id.key_5, R.id.key_6, R.id.key_space),
+            listOf(R.id.key_cursor_left, R.id.key_4, R.id.key_5, R.id.key_6, R.id.key_cursor_right),
             listOf(R.id.key_star, R.id.key_7, R.id.key_8, R.id.key_9, R.id.key_enter),
-            listOf(R.id.key_star, R.id.key_cursor_left, R.id.key_0, R.id.key_cursor_right, R.id.key_enter),
+            listOf(R.id.key_star, R.id.key_text_modifier, R.id.key_0, R.id.key_space, R.id.key_enter),
         )
 
         for (width in listOf(320, 360, 412)) {
@@ -121,13 +121,13 @@ class LandscapeKeyboardLayoutTest {
                 R.id.key_4 to (1 to 1),
                 R.id.key_5 to (2 to 1),
                 R.id.key_6 to (3 to 1),
-                R.id.key_cursor_left to (4 to 1),
-                R.id.key_space to (5 to 1),
-                R.id.key_text_modifier to (0 to 2),
+                R.id.key_text_modifier to (4 to 1),
+                R.id.key_cursor_right to (5 to 1),
+                R.id.key_cursor_left to (0 to 2),
                 R.id.key_7 to (1 to 2),
                 R.id.key_8 to (2 to 2),
                 R.id.key_9 to (3 to 2),
-                R.id.key_cursor_right to (4 to 2),
+                R.id.key_space to (4 to 2),
                 R.id.key_enter to (5 to 2),
             ),
         )
