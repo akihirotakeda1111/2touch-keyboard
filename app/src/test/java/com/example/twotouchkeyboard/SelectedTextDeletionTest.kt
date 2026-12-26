@@ -12,6 +12,36 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class SelectedTextDeletionTest {
     @Test
+    fun applyingInputMethodsWithoutComposing_preservesSelection() {
+        val editor = EditText(ApplicationProvider.getApplicationContext<Context>())
+        val coordinator = coordinator(editor)
+        coordinator.bindInputConnection(editor.onCreateInputConnection(EditorInfo())!!)
+        editor.setText("あいうえお")
+        editor.setSelection(1, 4)
+
+        coordinator.setHiraganaInputMethod(CharacterInputMethod.TOGGLE)
+        coordinator.setAlphabetInputMethod(CharacterInputMethod.TWOTOUCH)
+
+        assertEquals("あいうえお", editor.text.toString())
+        assertEquals(1, editor.selectionStart)
+        assertEquals(4, editor.selectionEnd)
+    }
+
+    @Test
+    fun deletePendingToggle_clearsComposingText() {
+        val editor = EditText(ApplicationProvider.getApplicationContext<Context>())
+        val coordinator = coordinator(editor)
+        coordinator.bindInputConnection(editor.onCreateInputConnection(EditorInfo())!!)
+        coordinator.setHiraganaInputMethod(CharacterInputMethod.TOGGLE)
+        coordinator.onKeyPressed(KeyboardKey.Digit(1))
+        assertEquals("あ", editor.text.toString())
+
+        coordinator.onDelete()
+
+        assertEquals("", editor.text.toString())
+    }
+
+    @Test
     fun deleteSelection_inEveryMode_preservesSurroundingText() {
         for (mode in InputMode.entries) {
             for ((start, end, expected) in listOf(

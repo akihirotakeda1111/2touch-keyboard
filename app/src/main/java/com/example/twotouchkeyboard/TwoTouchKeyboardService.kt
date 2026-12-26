@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
 import android.widget.Button
 import android.widget.ViewFlipper
 import androidx.core.view.ViewCompat
@@ -1050,13 +1049,13 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         return coordinator.getComposingPreview().isNotEmpty()
     }
 
-    private fun finalizeInputState(connection: InputConnection? = currentInputConnection) {
+    private fun finalizeInputState() {
         if (!::coordinator.isInitialized) return
-        coordinator.bindInputConnection(connection)
-        if (connection != null) {
-            coordinator.commitComposingText(connection)
+        // 未確定範囲の確定は親クラスの onFinishInputView / onFinishInput に任せる。
+        // 空文字や確定済みの文字を再送すると、入力先の選択範囲を上書きしてしまう。
+        withoutEditorComposingSync {
+            coordinator.resetInputSession()
         }
-        coordinator.clearComposingState()
         resetConversionState()
         showMainKeyboard()
     }
@@ -1072,10 +1071,9 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         orientationFieldBefore = ComposingSpanRestore.FieldObservation.Unavailable
     }
 
-    private fun beginInputStart(info: EditorInfo?, restarting: Boolean) {
+    private fun beginInputStart(restarting: Boolean) {
         if (inputStartPairOpen) return
         inputStartPairOpen = true
-        updateEditorSelection(info?.initialSelStart ?: -1, info?.initialSelEnd ?: -1)
         if (!restarting) {
             inputSessionId += 1
             clearOrientationRestore()
@@ -1257,7 +1255,9 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         completionPopup?.dismiss()
         super.onStartInput(attribute, restarting)
         inputStartPairOpen = false
-        beginInputStart(attribute, restarting)
+        beginInputStart(restarting)
+        // ビューの再表示時は古い EditorInfo が再利用されるため、初期位置は入力開始時だけ読む。
+        updateEditorSelection(attribute?.initialSelStart ?: -1, attribute?.initialSelEnd ?: -1)
     }
 
     override fun onUpdateSelection(
@@ -1282,7 +1282,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        beginInputStart(info, restarting)
+        beginInputStart(restarting)
         try {
             if (!::coordinator.isInitialized) return
             if (orientationHandoff.consumeIfSameSession(inputSessionId, restarting)) {
@@ -1324,10 +1324,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             super.onFinishInputView(finishingInput)
             return
         }
-        if (::coordinator.isInitialized) {
-            finalizeInputState()
-            coordinator.resetInputSession()
-        }
+        finalizeInputState()
         super.onFinishInputView(finishingInput)
     }
 
