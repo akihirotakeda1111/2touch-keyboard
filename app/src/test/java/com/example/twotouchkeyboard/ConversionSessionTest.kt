@@ -1,9 +1,28 @@
 package com.example.twotouchkeyboard
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ConversionSessionTest {
+    @Test
+    fun dismissingCompletion_preservesTheNormalListAndDoesNotLeakAcrossRequests() {
+        val session = ConversionSession()
+        val words = listOf("よろしく", "宜しく", "よろしくお願いします")
+        session.setCandidates(words, words.last())
+        assertEquals(words.last(), session.completion)
+        session.dismissCompletion()
+        assertNull(session.completion)
+        assertEquals(words, session.getCandidates())
+        assertEquals(0, session.getSelectedIndex())
+
+        session.setCandidates(words, words.last())
+        session.setCandidates(listOf("次"))
+        assertNull(session.completion)
+        session.setCandidates(words, words.last())
+        session.clear()
+        assertNull(session.completion)
+    }
 
     @Test
     fun selectNextCandidate_cyclesThroughCandidates() {

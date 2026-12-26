@@ -8,6 +8,23 @@ package com.example.mozcengine
  */
 object HiraganaPredictionSupport {
 
+    /**
+     * 通常候補の順位と読みを保ったまま、並べ替え・重複排除後の先頭の補完だけを判定する。
+     * 優先度のない先頭候補を飛ばして、別の補完を提案することはしない。
+     */
+    fun completionFor(
+        candidates: List<ConversionCandidate>,
+        input: String,
+        getPriority: (reading: String, candidate: String) -> Int,
+    ): ConversionCandidate? {
+        if (characterCount(input) < 3) return null
+        val first = candidates.firstOrNull { candidate ->
+            candidate.extendsReading(input) &&
+                !candidate.matchesFullInput(input, getPriority(input, candidate.value))
+        } ?: return null
+        return first.takeIf { getPriority(it.reading, it.value) in 1..JapaneseCandidatePrior.MAX_PRIORITY }
+    }
+
     fun rankEligibleCandidates(
         candidates: List<ConversionCandidate>,
         input: String,
@@ -21,15 +38,14 @@ object HiraganaPredictionSupport {
             .mapIndexed { index, candidate ->
                 val reading = candidate.reading.ifEmpty { input }
                 val readingLength = characterCount(reading)
-                // Mozc の content_key は「言って」に対して「いっ」だけを返すことがある。
                 val inputPriority = getPriority(input, candidate.value)
                 val group = when {
-                    readingLength == inputLength || candidate.value == input || inputPriority > 0 ->
+                    readingLength == inputLength || candidate.matchesFullInput(input, inputPriority) ->
                         Group.CONVERSION
                     // 「きょうは」→「今日は」のように読みの残りが表記にある場合は先頭候補だけを優先。
                     index == 0 && readingLength < inputLength && input.startsWith(reading) &&
                         candidate.value.endsWith(input.substring(reading.length)) -> Group.CONVERSION
-                    reading.startsWith(input) -> Group.COMPLETION
+                    candidate.extendsReading(input) -> Group.COMPLETION
                     else -> Group.OTHER
                 }
                 val groupOriginalRank = groupCounters[group.ordinal]++
@@ -55,6 +71,13 @@ object HiraganaPredictionSupport {
             .map { it.value }
             .distinctBy { it.value }
     }
+
+    // Mozc の content_key は「言って」に対して「いっ」だけを返すことがある。
+    private fun ConversionCandidate.matchesFullInput(input: String, inputPriority: Int): Boolean =
+        value == input || inputPriority > 0
+
+    private fun ConversionCandidate.extendsReading(input: String): Boolean =
+        reading.length > input.length && reading.startsWith(input)
 
     private fun characterCount(text: String): Int = text.codePointCount(0, text.length)
 

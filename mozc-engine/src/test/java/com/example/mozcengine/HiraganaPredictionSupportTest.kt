@@ -1,10 +1,70 @@
 package com.example.mozcengine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HiraganaPredictionSupportTest {
+
+    @Test
+    fun completionFor_returnsFirstRankedCompletionWithoutChangingOrdinaryCandidates() {
+        val prior = JapaneseCandidatePrior.parse("おつかれさま\tお疲れ様\t3\nおつかれさまです\tお疲れ様です\t1")
+        val normal = ConversionCandidate("大塚", "おつか")
+        val short = ConversionCandidate("乙", "おつ")
+        val completion = ConversionCandidate("お疲れ様", "おつかれさま")
+        val longer = ConversionCandidate("お疲れ様です", "おつかれさまです")
+        val ranked = HiraganaPredictionSupport.rankEligibleCandidates(
+            listOf(short, longer, normal, completion), "おつか", prior::priorityOf,
+        )
+
+        assertSame(completion, HiraganaPredictionSupport.completionFor(ranked, "おつか", prior::priorityOf))
+        assertEquals(listOf(normal, completion, longer, short), ranked)
+    }
+
+    @Test
+    fun completionFor_doesNotSkipAnUnprioritizedCompletion() {
+        val prior = JapaneseCandidatePrior.parse("あけます\t開けます\t1")
+        val first = ConversionCandidate("あけまして", "あけまして")
+        val second = ConversionCandidate("開けます", "あけます")
+
+        assertNull(HiraganaPredictionSupport.completionFor(listOf(first, second), "あけま", prior::priorityOf))
+        assertSame(second, HiraganaPredictionSupport.completionFor(listOf(second), "あけま", prior::priorityOf))
+    }
+
+    @Test
+    fun completionFor_requiresThreeCodePointsBeforeLookingUpPriority() {
+        for (input in listOf("", "あ", "てす", "𠮷の")) {
+            val candidate = ConversionCandidate("候補", input + "あ")
+            assertNull(HiraganaPredictionSupport.completionFor(listOf(candidate), input) { _, _ ->
+                error("Unexpected lookup for $input")
+            })
+        }
+        val prior = JapaneseCandidatePrior.parse("しゅっせ\t出世\t2")
+        val candidate = ConversionCandidate("出世", "しゅっせ")
+        assertSame(candidate, HiraganaPredictionSupport.completionFor(listOf(candidate), "しゅっ", prior::priorityOf))
+    }
+
+    @Test
+    fun completionFor_ignoresOrdinaryConversionsAndReadingsThatDoNotExtendInput() {
+        val prior = JapaneseCandidatePrior.parse(
+            "かんじ\t漢字\t2\nかんじご\t漢字\t3\nかんじご\tかんじ\t3\n" +
+                "かん\t漢\t2\nかんしゃ\t感謝\t2\nかんじる\t感じる\t2",
+        )
+        val ordinary = listOf(
+            ConversionCandidate("幹事"),
+            ConversionCandidate("感じ", "かんじ"),
+            ConversionCandidate("漢", "かん"),
+            ConversionCandidate("感謝", "かんしゃ"),
+            ConversionCandidate("かんじ", "かんじご"),
+            ConversionCandidate("漢字", "かんじご"),
+        )
+        val completion = ConversionCandidate("感じる", "かんじる")
+
+        assertNull(HiraganaPredictionSupport.completionFor(ordinary, "かんじ", prior::priorityOf))
+        assertSame(completion, HiraganaPredictionSupport.completionFor(ordinary + completion, "かんじ", prior::priorityOf))
+    }
 
     @Test
     fun rankCandidates_keepsCandidates_whenAllReadingsAreShorter() {

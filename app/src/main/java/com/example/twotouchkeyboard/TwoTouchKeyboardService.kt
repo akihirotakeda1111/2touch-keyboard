@@ -11,6 +11,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.Button
+import android.widget.HorizontalScrollView
 import android.widget.ViewFlipper
 import androidx.core.view.ViewCompat
 import androidx.core.view.updatePadding
@@ -46,6 +47,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private lateinit var coordinator: KeyboardInputCoordinator
     private lateinit var candidateBarController: CandidateBarController
+    private var completionPopup: CompletionPopup? = null
     private lateinit var settingsRepository: SettingsRepository
 
     private val keyButtons: MutableMap<KeyboardKey, Button> = mutableMapOf()
@@ -100,11 +102,11 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             conversionEngine = conversionEngine,
             englishUsageStore = EnglishCandidateUsageStore(applicationContext),
         )
+        val japanesePrior = if (conversionEngine.isMozc) JapaneseCandidatePrior.current() else JapaneseCandidatePrior.EMPTY
         candidatePipeline = CandidatePipeline(
             getUsageCount = candidateLearningCoordinator::getUsageCount,
-            getJapanesePriority = { reading, value ->
-                if (conversionEngine.isMozc) JapaneseCandidatePrior.current().priorityOf(reading, value) else 0
-            },
+            getJapanesePriority = japanesePrior::priorityOf,
+            getAdditionalCandidates = japanesePrior::additionalCandidatesFor,
             getDictionaryCandidates = { reading ->
                 dictionarySnapshot.candidatesFor(reading)
             },
@@ -149,6 +151,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     )
 
     override fun onCreateInputView(): View {
+        completionPopup?.dismiss()
         val keyboardView = layoutInflater.inflate(R.layout.keyboard_view, null)
         keyboardRootView = keyboardView
         applyTransparentImeWindow()
@@ -161,9 +164,15 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
 
+        val candidateScroll = keyboardView.findViewById<HorizontalScrollView>(R.id.candidate_scroll)
+        completionPopup = CompletionPopup(candidateScroll, ::applyCompletion)
+        candidateScroll.setOnScrollChangeListener { _, x, _, oldX, _ ->
+            // 先頭候補への自動スクロールでは閉じない。
+            if (x > oldX) dismissCompletion()
+        }
         candidateBarController = CandidateBarController(
             container = keyboardView.findViewById(R.id.candidate_container),
-            scrollView = keyboardView.findViewById(R.id.candidate_scroll),
+            scrollView = candidateScroll,
             onAction = ::onCandidateBarAction,
         )
         keyboardFlipper = keyboardView.findViewById(R.id.keyboard_flipper)
@@ -650,6 +659,36 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
                 ::applyPartialConversionFromUi
             },
         )
+        val completion = currentCompletion()
+        if (completion == null) {
+            completionPopup?.dismiss()
+        } else {
+            completionPopup?.show(completion)
+        }
+    }
+
+    private fun currentCompletion(): String? {
+        val completion = conversionSession.completion ?: return null
+        if (conversionSession.isActive || pendingConversionActivation || symbolKeyboardVisible ||
+            nextInputSuggestionSession.isActive || pendingNextInputSuggestion ||
+            coordinator.getInputMode() != InputMode.HIRAGANA || !coordinator.isConversionEnabled() ||
+            coordinator.getComposingText().isEmpty() || waitingForSecondTouch()
+        ) return null
+        return completion
+    }
+
+    // トグルの選択中文字はプレビューの読みの一部。2タッチの1打目はまだ読みになっていない。
+    private fun waitingForSecondTouch(): Boolean =
+        currentHiraganaMethod == CharacterInputMethod.TWOTOUCH && coordinator.isMidCharacterInput()
+
+    private fun dismissCompletion() {
+        conversionSession.dismissCompletion()
+        completionPopup?.dismiss()
+    }
+
+    private fun applyCompletion(candidate: String) {
+        if (candidate != currentCompletion() || currentInputConnection == null) return
+        applyPartialConversionFromUi(candidate)
     }
 
     private fun onCandidateBarAction(action: CandidateBarAction) {
@@ -667,6 +706,10 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun onComposingTextChanged(composingText: String) {
+        if (composingText != lastComposingTextForConversion) {
+            // 次の変換結果を待つ間に古い読みの補完を確定させない。
+            dismissCompletion()
+        }
         if (!coordinator.isConversionEnabled()) {
             lastComposingTextForConversion = composingText
             scheduleKeyLabelUpdate()
@@ -743,8 +786,11 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
                 input = target,
                 candidates = rawCandidates,
                 conversionEnabled = coordinator.isConversionEnabled(),
-            ).map { it.value }
-            conversionSession.setCandidates(rankedCandidates)
+            )
+            conversionSession.setCandidates(
+                newCandidates = rankedCandidates.map { it.value },
+                completion = candidatePipeline.completionFor(requestMode, requestComposing, target, rankedCandidates),
+            )
             if (pendingConversionActivation && rankedCandidates.isNotEmpty()) {
                 conversionSession.activate(requestComposing.length)
                 pendingConversionActivation = false
@@ -877,6 +923,10 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         inputConnection.endBatchEdit()
 
         suppressConversionReset = true
+        // トグルの自動確定前に選んだ場合も、クリア後に末尾の1文字を再入力しない。
+        if (coordinator.getInputMode() == InputMode.HIRAGANA && coordinator.isMidCharacterInput()) {
+            coordinator.confirmAllPendingInput()
+        }
         if (suffix.isNotEmpty()) {
             coordinator.setComposingFromConversion(suffix)
         } else {
@@ -909,6 +959,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun onKeyboardStateChanged(forceAllLabels: Boolean = false) {
+        if (waitingForSecondTouch()) completionPopup?.dismiss()
         scheduleKeyLabelUpdate(forceAll = forceAllLabels)
     }
 
@@ -1184,6 +1235,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        completionPopup?.dismiss()
         super.onStartInput(attribute, restarting)
         inputStartPairOpen = false
         beginInputStart(restarting)
@@ -1206,6 +1258,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onFinishInput() {
+        completionPopup?.dismiss()
         inputStartPairOpen = false
         if (!recreatingInputView) {
             clearOrientationRestore()
@@ -1214,6 +1267,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        completionPopup?.dismiss()
         stopDeleteRepeat()
         releasePressedKeys()
         if (recreatingInputView || (!finishingInput && orientationHandoff.isPending)) {
@@ -1239,6 +1293,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onDestroy() {
+        completionPopup?.dismiss()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         stopDeleteRepeat()
         if (orientationHandoff.isPending && ::coordinator.isInitialized) {

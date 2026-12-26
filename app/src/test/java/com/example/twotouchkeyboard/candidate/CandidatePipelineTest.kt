@@ -2,12 +2,44 @@ package com.example.twotouchkeyboard.candidate
 
 import com.example.mozcengine.ConversionCandidate
 import com.example.mozcengine.JapaneseCandidatePrior
+import com.example.twotouchkeyboard.ConversionSession
 import com.example.twotouchkeyboard.InputMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CandidatePipelineTest {
     private val pipeline = CandidatePipeline(getJapanesePriority = { _, _ -> 0 })
+
+    @Test
+    fun completion_usesTheFinalReadingAndKeepsTheCandidateBarIntact() {
+        val prior = JapaneseCandidatePrior.parse(
+            "ありが\t有難\t0\tadd\nありがとう\tありがとう\t3\nありがとうございます\tありがとうございます\t2",
+        )
+        val pipeline = CandidatePipeline(
+            getJapanesePriority = prior::priorityOf,
+            getDictionaryCandidates = { listOf(ConversionCandidate("ありがとう", it)) },
+            getAdditionalCandidates = prior::additionalCandidatesFor,
+        )
+        val ranked = pipeline.prepare(InputMode.HIRAGANA, "ありが", listOf(
+            ConversionCandidate("有りが", "ありが"),
+            ConversionCandidate("ありがとう", "ありがとう"),
+            ConversionCandidate("ありがとうございます", "ありがとうございます"),
+        ))
+
+        assertEquals("ありがとうございます", pipeline.completionFor(InputMode.HIRAGANA, "ありが", "ありが", ranked))
+        assertEquals(listOf("ありがとう", "有りが", "有難", "ありがとうございます"), ranked.map { it.value })
+        assertEquals("ありが", ranked.first().reading)
+    }
+
+    @Test
+    fun completion_skipsPartialConversionAndNonJapaneseModes() {
+        val pipeline = CandidatePipeline(getJapanesePriority = { _, _ -> error("Unexpected lookup") })
+        val ranked = listOf(ConversionCandidate("ありがとうございます", "ありがとうございます"))
+        assertNull(pipeline.completionFor(InputMode.HIRAGANA, "ありがたく", "ありが", ranked))
+        assertNull(pipeline.completionFor(InputMode.ALPHABET, "ありが", "ありが", ranked))
+        assertNull(pipeline.completionFor(InputMode.NUMBER, "ありが", "ありが", ranked))
+    }
 
     @Test
     fun japanese_ordersOrdinaryCandidatesThenCompletionsThenShorterReadings() {
@@ -114,6 +146,85 @@ class CandidatePipelineTest {
             listOf(kanji, kanjiGo, kan),
             pipeline.prepare(InputMode.HIRAGANA, "かんじ", listOf(kan, kanjiGo, kanji)),
         )
+    }
+
+    @Test
+    fun japanese_addsOnlyMissingWordsAfterRegistrationsAndFirstDistinctRankedCandidate() {
+        val prior = JapaneseCandidatePrior.parse(
+            "こうえん\t講演\t0\tadd\nこうえん\t後援\t2\tadd\nこうえん\t公園\t0\tadd",
+        )
+        val registered = listOf(ConversionCandidate("公園", "こうえん"), ConversionCandidate("公演", "こうえん"))
+        val pipeline = CandidatePipeline(
+            getJapanesePriority = prior::priorityOf,
+            getDictionaryCandidates = { registered },
+            getAdditionalCandidates = prior::additionalCandidatesFor,
+        )
+        val first = ConversionCandidate("高円", "こうえん")
+        val short = ConversionCandidate("校", "こう")
+        val completion = ConversionCandidate("公園前", "こうえんまえ")
+        val raw = listOf(short, registered.first(), first, completion)
+
+        assertEquals(
+            registered + listOf(
+                first, ConversionCandidate("講演", "こうえん"), ConversionCandidate("後援", "こうえん"),
+                completion, short,
+            ),
+            pipeline.prepare(InputMode.HIRAGANA, "こうえん", raw),
+        )
+    }
+
+    @Test
+    fun japanese_existingAdditionRetainsItsEngineReadingAndNormalPriorityBoost() {
+        val prior = JapaneseCandidatePrior.parse("わいふぁい\tWi-Fi\t2\tadd")
+        val pipeline = CandidatePipeline(
+            getJapanesePriority = prior::priorityOf,
+            getAdditionalCandidates = prior::additionalCandidatesFor,
+        )
+        val ordinary = listOf("ワイファイ", "わいファイ", "わいふぁい", "ﾜｲﾌｧｲ")
+            .map { ConversionCandidate(it, "わいふぁい") }
+        val existing = ConversionCandidate("Wi-Fi", "わい")
+
+        assertEquals(
+            ordinary.take(2) + existing + ordinary.drop(2),
+            pipeline.prepare(InputMode.HIRAGANA, "わいふぁい", ordinary + existing),
+        )
+    }
+
+    @Test
+    fun japanese_addsOnlyForTheExactConversionTargetAndPreservesTheRemainingSuffix() {
+        val prior = JapaneseCandidatePrior.parse("ゆーえすびー\tUSB\t0\tadd")
+        val pipeline = CandidatePipeline(getAdditionalCandidates = prior::additionalCandidatesFor)
+        val composing = "ゆーえすびーを"
+        val session = ConversionSession()
+        for (text in listOf("ゆーえす", composing)) {
+            assertEquals(
+                listOf(ConversionCandidate(text, text)),
+                pipeline.prepare(InputMode.HIRAGANA, text, emptyList()),
+            )
+        }
+
+        session.setCandidates(listOf(composing))
+        session.activate(composing.length)
+        session.moveConversionEnd(-1, composing.length)
+        val target = session.getConversionTarget(composing)
+        val prepared = pipeline.prepare(InputMode.HIRAGANA, target, emptyList())
+        assertEquals(listOf(ConversionCandidate(target, target), ConversionCandidate("USB", target)), prepared)
+        session.setCandidates(prepared.map { it.value })
+        session.selectNextCandidate()
+        assertEquals("USB", session.getSelectedCandidate())
+        assertEquals("を", session.getRemainingSuffix(composing))
+    }
+
+    @Test
+    fun additions_areNeverLookedUpOutsideEnabledHiraganaConversion() {
+        val pipeline = CandidatePipeline(getAdditionalCandidates = { error("Unexpected lookup for $it") })
+        val raw = listOf(ConversionCandidate("エーアイ", "えーあい"))
+        assertEquals(emptyList<ConversionCandidate>(),
+            pipeline.prepare(InputMode.HIRAGANA, "えーあい", raw, conversionEnabled = false))
+        assertEquals(raw, pipeline.prepare(InputMode.HIRAGANA, "えーあい", raw, CandidateRequestKind.NEXT_INPUT))
+        assertEquals(emptyList<ConversionCandidate>(), pipeline.prepare(InputMode.HIRAGANA, "", raw))
+        pipeline.prepare(InputMode.ALPHABET, "ai", emptyList())
+        pipeline.prepare(InputMode.NUMBER, "12", emptyList())
     }
 
     @Test
