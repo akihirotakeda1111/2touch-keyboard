@@ -4,124 +4,132 @@ import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class InputTryActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableSettingsEdgeToEdge()
+        val repository = SettingsRepository(applicationContext)
         setContent {
-            MaterialTheme {
-                InputTryScreen(onBack = { finish() })
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun InputTryScreen(onBack: () -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("お試し入力") },
-                navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text("戻る")
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            Text(
-                text = "各入力欄をタップして 2Touch Keyboard の動作を確認できます。",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-
-            InputTryScenarios.all.forEachIndexed { index, scenario ->
-                if (index > 0) {
-                    HorizontalDivider()
-                }
-                InputTryField(scenario = scenario)
+            KeyboardSettingsTheme {
+                val longPress by repository.longPressSettings.collectAsStateWithLifecycle(LongPressSettings())
+                InputTryScreen(longPress, onBack = { finish() })
             }
         }
     }
 }
 
 @Composable
-private fun InputTryField(scenario: InputTryScenarios.Scenario) {
-    var text by remember(scenario.title) { mutableStateOf("") }
-    val profile = remember(scenario.inputType) {
-        InputFieldProfileResolver.resolve(
-            EditorInfo().apply { inputType = scenario.inputType },
-        )
+private fun InputTryScreen(longPress: LongPressSettings, onBack: () -> Unit) {
+    val (scenario, selectScenario) = remember { mutableStateOf(InputTryScenarios.all.first()) }
+    // 入力内容は種類ごとに画面内だけで保持し、パスワードも含めて保存状態には書き出さない。
+    val inputs = remember { mutableStateMapOf<Int, String>() }
+    val profile = remember(scenario) {
+        InputFieldProfileResolver.resolve(EditorInfo().apply { inputType = scenario.inputType })
     }
+    val focus = remember { FocusRequester() }
+    var focusAfterSwitch by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsPage(title = "お試し入力", onBack = onBack) {
+        SettingsGroup("入力欄の種類") {
+            SettingsDropdown(
+                title = scenario.title,
+                selected = scenario,
+                options = InputTryScenarios.all,
+                optionLabel = { it.title },
+            ) {
+                focusAfterSwitch = true
+                selectScenario(it)
+            }
+        }
         Text(
-            text = scenario.title,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(
-            text = scenario.description,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        ProfileSummary(profile = profile)
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(scenario.hint) },
-            keyboardOptions = scenario.keyboardOptions,
-            visualTransformation = scenario.visualTransformation,
-            singleLine = true,
-        )
-    }
-}
-
-@Composable
-private fun ProfileSummary(profile: InputFieldProfile) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = "IME 動作: 初期モード ${profile.preferredMode.label()} / " +
-                "変換 ${if (profile.conversionEnabled) "有効" else "無効"} / " +
-                "モード切替 ${if (profile.modeSwitchEnabled) "可" else "不可"}",
+            text = "${profile.preferredMode.label()}で開始  ·  " +
+                "変換${if (profile.conversionEnabled) "あり" else "なし"}  ·  " +
+                "モード切替${if (profile.modeSwitchEnabled) "可" else "不可"}",
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        // 種類を変えたときに直前の入力欄の選択範囲や変換中の状態を引き継がない。
+        key(scenario.inputType) {
+            val text = inputs[scenario.inputType].orEmpty()
+            OutlinedTextField(
+                value = text,
+                onValueChange = { inputs[scenario.inputType] = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                label = { Text("入力欄") },
+                placeholder = { Text(scenario.hint) },
+                trailingIcon = {
+                    if (text.isNotEmpty()) {
+                        IconButton(onClick = { inputs.remove(scenario.inputType) }) {
+                            Icon(Icons.Filled.Clear, contentDescription = "この欄をクリア")
+                        }
+                    }
+                },
+                keyboardOptions = scenario.keyboardOptions,
+                visualTransformation = scenario.visualTransformation,
+                textStyle = MaterialTheme.typography.titleLarge,
+                shape = RoundedCornerShape(14.dp),
+                singleLine = true,
+            )
+            LaunchedEffect(Unit) {
+                if (focusAfterSwitch) {
+                    focus.requestFocus()
+                    focusAfterSwitch = false
+                }
+            }
+        }
+        LongPressGuide(longPress, profile)
+    }
+}
+
+@Composable
+private fun LongPressGuide(longPress: LongPressSettings, profile: InputFieldProfile) {
+    val conversionHint = when {
+        !profile.conversionEnabled -> "この入力欄では変換できません"
+        longPress.characterType == LongPressDelay.DISABLED -> "変換・空白キーの長押しは無効です"
+        profile.preferredMode == InputMode.NUMBER -> "ひらがなか英字に切り替え、未確定のまま変換・空白を長押し"
+        profile.preferredMode == InputMode.ALPHABET -> "「abc」を確定せずに変換・空白を長押しして「ABC」を選択"
+        else -> "「がっこう」を確定せずに変換・空白を長押しして「ｶﾞｯｺｳ」を選択"
+    }
+    SettingsGroup("長押しを試す") {
+        SettingsRow("文字種変換", description = conversionHint) {
+            Text(
+                if (profile.conversionEnabled) longPress.characterType.label() else "対象外",
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        SettingsDivider()
+        SettingsRow(
+            title = "連続操作",
+            description = if (longPress.repeatStart == LongPressDelay.DISABLED) {
+                "左右移動・削除は1回ずつ動作します"
+            } else {
+                "「←」「→」または「削除」を長押し"
+            },
+        ) {
+            Text(
+                longPress.repeatStart.label(),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 

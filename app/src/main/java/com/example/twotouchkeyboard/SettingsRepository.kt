@@ -15,6 +15,26 @@ internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDat
     name = "keyboard_settings",
 )
 
+enum class LongPressDelay(val ms: Int) {
+    MS_200(200),
+    MS_300(300),
+    DEFAULT(400),
+    MS_500(500),
+    MS_600(600),
+    MS_800(800),
+    DISABLED(0),
+    ;
+
+    companion object {
+        fun fromMillis(value: Int?): LongPressDelay = entries.firstOrNull { it.ms == value } ?: DEFAULT
+    }
+}
+
+data class LongPressSettings(
+    val characterType: LongPressDelay = LongPressDelay.DEFAULT,
+    val repeatStart: LongPressDelay = LongPressDelay.DEFAULT,
+)
+
 class SettingsRepository(
     private val context: Context,
 ) {
@@ -48,6 +68,22 @@ class SettingsRepository(
             preferences[PREF_CANDIDATE_USAGE_LEARNING_ENABLED]
                 ?: DEFAULT_CANDIDATE_USAGE_LEARNING_ENABLED
         }
+
+    val longPressSettings: Flow<LongPressSettings> =
+        context.settingsDataStore.data.map { preferences ->
+            LongPressSettings(
+                characterType = LongPressDelay.fromMillis(preferences[PREF_CHARACTER_TYPE_DELAY_MS]),
+                repeatStart = LongPressDelay.fromMillis(preferences[PREF_REPEAT_START_DELAY_MS]),
+            )
+        }
+
+    suspend fun setCharacterTypeDelay(delay: LongPressDelay) {
+        context.settingsDataStore.edit { it[PREF_CHARACTER_TYPE_DELAY_MS] = delay.ms }
+    }
+
+    suspend fun setRepeatStartDelay(delay: LongPressDelay) {
+        context.settingsDataStore.edit { it[PREF_REPEAT_START_DELAY_MS] = delay.ms }
+    }
 
     suspend fun setHiraganaInputMode(method: CharacterInputMethod) {
         context.settingsDataStore.edit { preferences ->
@@ -87,6 +123,8 @@ class SettingsRepository(
             intPreferencesKey("pref_toggle_auto_commit_timeout_ms")
         val PREF_CANDIDATE_USAGE_LEARNING_ENABLED =
             booleanPreferencesKey("pref_candidate_usage_learning_enabled")
+        val PREF_CHARACTER_TYPE_DELAY_MS = intPreferencesKey("pref_character_type_delay_ms")
+        val PREF_REPEAT_START_DELAY_MS = intPreferencesKey("pref_repeat_start_delay_ms")
 
         const val DEFAULT_TOGGLE_AUTO_COMMIT_TIMEOUT_MS = 300
         const val DEFAULT_CANDIDATE_USAGE_LEARNING_ENABLED = true

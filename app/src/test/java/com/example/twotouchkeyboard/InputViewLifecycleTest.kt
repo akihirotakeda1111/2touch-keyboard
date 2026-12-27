@@ -14,7 +14,9 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.allViews
 import androidx.core.view.children
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.example.twotouchkeyboard.candidate.EnglishCandidateUsageStore
 import java.util.concurrent.TimeUnit
@@ -29,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 class InputViewLifecycleTest {
@@ -56,6 +59,12 @@ class InputViewLifecycleTest {
     @After
     fun tearDown() {
         service.onDestroy()
+        runBlocking {
+            service.applicationContext.settingsDataStore.edit {
+                it.remove(SettingsRepository.PREF_CHARACTER_TYPE_DELAY_MS)
+                it.remove(SettingsRepository.PREF_REPEAT_START_DELAY_MS)
+            }
+        }
     }
 
     @Test
@@ -271,6 +280,36 @@ class InputViewLifecycleTest {
     }
 
     @Test
+    fun undo_inComposeTrialRestoresReadingAndAllowsAnotherConversion() {
+        withSettingsUi(InputTryActivity::class.java) {
+            awaitRow("通常テキスト")
+            click("入力欄")
+            // EditText と異なり、Compose の入力欄はバッチ終了まで選択変更を保留する。
+            val field = activity.window.decorView.allViews.single { it.onCheckIsTextEditor() }
+            val info = EditorInfo()
+            setConnection(checkNotNull(field.onCreateInputConnection(info)))
+            service.onStartInput(info, false)
+            keyboard = service.onCreateInputView()
+            activity.findViewById<ViewGroup>(android.R.id.content).addView(keyboard)
+            service.onStartInputView(info, false)
+
+            repeat(3) { press(R.id.key_1) }
+            press(R.id.key_2)
+            awaitText("あい")
+            candidate("愛").performClick()
+            awaitText("愛")
+            assertModifier("取消")
+
+            press(R.id.key_text_modifier)
+            awaitText("あい")
+            assertModifier("小゛゜")
+            candidate("藍").performClick()
+            awaitText("藍")
+            assertModifier("取消")
+        }
+    }
+
+    @Test
     fun undo_afterConversionEnterRestoresAnEditableReadingBeforeSuggestionsArrive() {
         startConversion()
         press(R.id.key_space)
@@ -382,6 +421,84 @@ class InputViewLifecycleTest {
                 repository.setToggleAutoCommitTimeoutMs(0)
             }
         }
+    }
+
+    @Test
+    fun configuredRepeat_delaysBothKeysAndPreservesTheirDifferentIntervals() {
+        startInput(5)
+        setLongPress(LongPressDelay.MS_200, LongPressDelay.MS_600)
+        touch(R.id.key_delete, MotionEvent.ACTION_DOWN)
+        advance(599)
+        assertEquals("あいうえ", editor.text.toString())
+        advance(1)
+        assertEquals("あいう", editor.text.toString())
+        advance(50)
+        assertEquals("あい", editor.text.toString())
+        advance(42)
+        assertEquals("あ", editor.text.toString())
+        touch(R.id.key_delete, MotionEvent.ACTION_UP)
+
+        val presses = recordKeyPresses()
+        touch(R.id.key_cursor_right, MotionEvent.ACTION_DOWN)
+        advance(599)
+        assertEquals(1, presses.size)
+        advance(1)
+        assertEquals(2, presses.size)
+        advance(80)
+        assertEquals(3, presses.size)
+        touch(R.id.key_cursor_right, MotionEvent.ACTION_UP)
+    }
+
+    @Test
+    fun disabledRepeat_keepsInitialDeleteAndCursorPress() {
+        startInput(5)
+        setLongPress(LongPressDelay.DEFAULT, LongPressDelay.DISABLED)
+        touch(R.id.key_delete, MotionEvent.ACTION_DOWN)
+        advance(1_000)
+        touch(R.id.key_delete, MotionEvent.ACTION_UP)
+        assertEquals("あいうえ", editor.text.toString())
+        val presses = recordKeyPresses()
+        for (id in listOf(R.id.key_cursor_left, R.id.key_cursor_right)) {
+            touch(id, MotionEvent.ACTION_DOWN)
+            advance(1_000)
+            touch(id, MotionEvent.ACTION_UP)
+        }
+        assertEquals(listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT), presses)
+    }
+
+    @Test
+    fun conversionDelay_canChangeWithoutRestartingImeOrEnablingRepeat() {
+        startConversion()
+        setLongPress(LongPressDelay.MS_800, LongPressDelay.DISABLED)
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        advance(799)
+        assertTrue(candidates().none { it.isSelected })
+        advance(1)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertEquals(listOf("あい", "アイ", "ｱｲ"), candidates().map { it.text.toString() })
+        press(R.id.key_delete)
+        setLongPress(LongPressDelay.MS_200, LongPressDelay.DISABLED)
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        advance(200)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertEquals(listOf("あい", "アイ", "ｱｲ"), candidates().map { it.text.toString() })
+    }
+
+    @Test
+    fun disabledCharacterTypes_keepsOneNormalConversionAndRejectsAccessibilityLongClick() {
+        startConversion()
+        setLongPress(LongPressDelay.DISABLED, LongPressDelay.MS_200)
+        val space = keyboard.findViewById<View>(R.id.key_space)
+        assertFalse(space.isLongClickable)
+        assertFalse(space.performLongClick())
+        val normal = candidates().map { it.text.toString() }
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        advance(1_000)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertEquals(normal, candidates().map { it.text.toString() })
+        assertTrue(candidates().first().isSelected)
+        setLongPress(LongPressDelay.DEFAULT, LongPressDelay.MS_200)
+        assertTrue(space.isLongClickable)
     }
 
     @Test
@@ -533,6 +650,18 @@ class InputViewLifecycleTest {
 
     private fun candidates(): List<TextView> = keyboard.findViewById<ViewGroup>(R.id.candidate_container)
         .children.filterIsInstance<TextView>().filter { it.id == R.id.candidate_text }.toList()
+
+    private fun setLongPress(characterType: LongPressDelay, repeat: LongPressDelay) {
+        runBlocking {
+            val repository = SettingsRepository(service.applicationContext)
+            repository.setCharacterTypeDelay(characterType)
+            repository.setRepeatStartDelay(repeat)
+        }
+        awaitKeyboard("長押し設定の反映") {
+            ReflectionHelpers.getField<LongPressSettings>(service, "longPressSettings") ==
+                LongPressSettings(characterType, repeat)
+        }
+    }
 
     private fun holdConversionKey() {
         touch(R.id.key_space, MotionEvent.ACTION_DOWN)

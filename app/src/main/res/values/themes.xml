@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.TwoTouchKeyboard" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.TwoTouchKeyboard.Settings" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/keyboard_background</item>
+        <item name="android:colorBackground">@color/keyboard_background</item>
+    </style>
     <!-- IME サービス専用テーマ: キー領域以外は透過し、背面コンテンツを見せる -->
     <style name="Theme.TwoTouchKeyboard.Ime" parent="@android:style/Theme.DeviceDefault.InputMethod">
         <item name="android:windowBackground">@android:color/transparent</item>

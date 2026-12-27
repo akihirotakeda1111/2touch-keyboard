@@ -49,10 +49,10 @@ class SettingsKeyNavigationTest {
         )
         assertTrue(device.wait(Until.hasObject(By.text("キーボード設定")), 10_000))
         dismissUpdateDialog()
-        clickText("お試し入力を開く")
+        clickText("お試し入力")
         assertTrue(
             device.wait(
-                Until.hasObject(By.text("各入力欄をタップして 2Touch Keyboard の動作を確認できます。")),
+                Until.hasObject(By.text("通常テキスト")),
                 10_000,
             ),
         )

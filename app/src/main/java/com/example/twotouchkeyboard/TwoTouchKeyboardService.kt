@@ -35,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -86,6 +87,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     private var suppressEditorComposingSync = false
 
     private var currentSettings = SettingsSnapshot()
+    private var longPressSettings = LongPressSettings()
 
     override fun onCreate() {
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
@@ -120,6 +122,12 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
                     }
                 }
         }
+        lifecycleScope.launch {
+            settingsRepository.longPressSettings.distinctUntilChanged().collect { settings ->
+                longPressSettings = settings
+                keyButtons[KeyboardKey.Space]?.isLongClickable = settings.characterType != LongPressDelay.DISABLED
+            }
+        }
         settingsCollectJob = lifecycleScope.launch {
             combine(
                 settingsRepository.hiraganaInputMode,
@@ -129,7 +137,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
                 settingsRepository.candidateUsageLearningEnabled,
             ) { hiragana, width, alphabet, timeoutMs, usageLearningEnabled ->
                 SettingsSnapshot(hiragana, width, alphabet, timeoutMs, usageLearningEnabled)
-            }.collect { snapshot ->
+            }.distinctUntilChanged().collect { snapshot ->
                 currentSettings = snapshot
                 candidateLearningCoordinator.learningEnabled = snapshot.candidateUsageLearningEnabled
                 if (::coordinator.isInitialized) {
@@ -321,6 +329,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         val touchListener = when (key) {
             KeyboardKey.Space -> {
                 button.setOnLongClickListener { showCharacterTypes() }
+                button.isLongClickable = longPressSettings.characterType != LongPressDelay.DISABLED
                 heldKeyTouchListener(key)
             }
             KeyboardKey.Delete, KeyboardKey.CursorLeft, KeyboardKey.CursorRight -> heldKeyTouchListener(key)
@@ -357,7 +366,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
                         key != KeyboardKey.Space -> startKeyRepeat(key)
                         // 未確定文字があるときだけ短押しを指を離すまで待つ。
                         canShowCharacterTypes() -> heldKeyJob = conversionScope.launch {
-                            delay(LONG_PRESS_DELAY_MS)
+                            delay(longPressSettings.characterType.ms.toLong())
                             view.performLongClick()
                         }
                         else -> dispatchKey(key)
@@ -399,11 +408,12 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun startKeyRepeat(key: KeyboardKey) {
+        val repeatStart = longPressSettings.repeatStart
         val dismissingTypes = key == KeyboardKey.Delete && conversionSession.isCharacterTypeConversion
         dispatchKey(key)
-        if (dismissingTypes) return
+        if (dismissingTypes || repeatStart == LongPressDelay.DISABLED) return
         heldKeyJob = conversionScope.launch {
-            delay(LONG_PRESS_DELAY_MS)
+            delay(repeatStart.ms.toLong())
             var intervalMs = if (key == KeyboardKey.Delete) DELETE_REPEAT_INTERVAL_MS else CURSOR_REPEAT_INTERVAL_MS
             while (heldKey == key) {
                 dispatchKey(key)
@@ -630,6 +640,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun canShowCharacterTypes(): Boolean {
+        if (longPressSettings.characterType == LongPressDelay.DISABLED) return false
         val composing = coordinator.getComposingText()
         return coordinator.isConversionEnabled() && isPredictionConversionMode() &&
             composing.isNotEmpty() && !waitingForSecondTouch() && !symbolKeyboardVisible &&
@@ -1444,7 +1455,6 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     companion object {
         private const val INDEX_MAIN_KEYBOARD = 0
         private const val INDEX_SYMBOL_KEYBOARD = 1
-        private const val LONG_PRESS_DELAY_MS = 400L
         private const val CURSOR_REPEAT_INTERVAL_MS = 80L
         private const val DELETE_REPEAT_INTERVAL_MS = 50L
         private const val DELETE_REPEAT_MIN_INTERVAL_MS = 20L

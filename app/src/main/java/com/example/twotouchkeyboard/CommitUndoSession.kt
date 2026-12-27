@@ -59,18 +59,14 @@ internal class CommitUndoSession(
     private fun replaceWithReading(commit: Pending): Boolean {
         val connection = commit.connection
         val candidate = commit.usage.candidate
-        // 先に削除すると、読みの挿入が拒否されたときに元の文字を失う。
-        connection.beginBatchEdit()
-        try {
-            if (!connection.setSelection(commit.cursor - candidate.length, commit.cursor)) return false
-            if (connection.getSelectedText(0)?.toString() == candidate &&
-                connection.setComposingText(commit.usage.contextKey, 1)
-            ) return true
-            connection.setSelection(commit.cursor, commit.cursor)
-            return false
-        } finally {
-            connection.endBatchEdit()
-        }
+        // Compose ではバッチ終了まで選択が反映されないため、選択を単独で実行してから照合する。
+        if (!connection.setSelection(commit.cursor - candidate.length, commit.cursor)) return false
+        // 読みの挿入が拒否されても確定文字が残るよう、削除せず選択範囲を置き換える。
+        if (connection.getSelectedText(0)?.toString() == candidate &&
+            connection.setComposingText(commit.usage.contextKey, 1)
+        ) return true
+        connection.setSelection(commit.cursor, commit.cursor)
+        return false
     }
 
     private fun cursorAfter(connection: InputConnection, candidate: String): Int? {
