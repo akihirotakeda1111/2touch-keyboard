@@ -11,7 +11,7 @@ class NumberInputProcessor(
             is KeyboardKey.Digit -> key.number.toString()
             KeyboardKey.Zero -> "0"
             KeyboardKey.Hash -> "#"
-            KeyboardKey.TextModifier -> "-"
+            KeyboardKey.TextModifier -> HYPHEN
             else -> return
         }
         host.commitDirectText(text)
@@ -23,7 +23,12 @@ class NumberInputProcessor(
             KeyboardKey.Star -> "123"
             KeyboardKey.Zero -> "0"
             KeyboardKey.Hash -> "#"
+            KeyboardKey.TextModifier -> HYPHEN
             else -> super.getKeyLabel(key)
         }
+    }
+
+    private companion object {
+        const val HYPHEN = "-"
     }
 }

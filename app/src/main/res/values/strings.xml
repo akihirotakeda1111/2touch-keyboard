@@ -22,6 +22,7 @@
     <string name="key_mode_alphabet">A→1</string>
     <string name="key_mode_number">1→あ</string>
     <string name="key_text_modifier_kana">小゛゜</string>
+    <string name="key_undo_conversion">取消</string>
     <string name="key_text_modifier_alphabet">A/a</string>
     <string name="key_enter">↵</string>
     <string name="key_go">Go</string>

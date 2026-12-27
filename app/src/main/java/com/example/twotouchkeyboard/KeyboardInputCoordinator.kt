@@ -9,6 +9,7 @@ import com.example.twotouchkeyboard.input.InputProcessor
 import com.example.twotouchkeyboard.input.InputProcessorHost
 import com.example.twotouchkeyboard.input.AlphabetCaseModifierSupport
 import com.example.twotouchkeyboard.input.NumberInputProcessor
+import com.example.twotouchkeyboard.input.lastGraphemeStart
 import android.view.inputmethod.EditorInfo
 
 /**
@@ -35,14 +36,14 @@ class KeyboardInputCoordinator(
 
     private var currentInputMode: InputMode = InputMode.HIRAGANA
 
-    private var hiraganaProcessor: InputProcessor =
-        HiraganaTwoTouchProcessor(this)
+    var hiraganaAlphanumericWidth = HiraganaAlphanumericWidth.FULL_WIDTH
+    private var hiraganaInputMethod: CharacterInputMethod = CharacterInputMethod.TWOTOUCH
+    private var hiraganaProcessor: InputProcessor = createHiraganaProcessor(hiraganaInputMethod)
     private var alphabetProcessor: InputProcessor =
         AlphabetToggleProcessor(this)
     private var numberProcessor: InputProcessor =
         NumberInputProcessor(this)
 
-    private var hiraganaInputMethod: CharacterInputMethod = CharacterInputMethod.TWOTOUCH
     private var alphabetInputMethod: CharacterInputMethod = CharacterInputMethod.TOGGLE
     private var editorSyncSuppressed = false
 
@@ -76,7 +77,7 @@ class KeyboardInputCoordinator(
 
     fun isModeSwitchEnabled(): Boolean = fieldProfile.modeSwitchEnabled
 
-    fun isPassthroughEnabled(): Boolean = fieldProfile.passthroughEnabled
+    override fun isPassthroughEnabled(): Boolean = fieldProfile.passthroughEnabled
 
     private fun applyFieldProfile() {
         activeProcessor().resetPartialInput()
@@ -208,7 +209,7 @@ class KeyboardInputCoordinator(
         return when (currentInputMode) {
             InputMode.HIRAGANA -> "小゛゜"
             InputMode.ALPHABET -> "A/a"
-            InputMode.NUMBER -> "─"
+            InputMode.NUMBER -> numberProcessor.getKeyLabel(KeyboardKey.TextModifier)
         }
     }
 
@@ -327,14 +328,8 @@ class KeyboardInputCoordinator(
     }
 
     override fun deleteLastConfirmedCharacter() {
-        if (fieldProfile.passthroughEnabled) {
-            inputConnection?.deleteSurroundingText(1, 0)
-            currentPreview = ""
-            listener.onComposingTextUpdated("")
-            return
-        }
-        if (confirmedBuffer.isEmpty()) return
-        confirmedBuffer.deleteCharAt(confirmedBuffer.length - 1)
+        if (fieldProfile.passthroughEnabled || confirmedBuffer.isEmpty()) return
+        confirmedBuffer.setLength(confirmedBuffer.toString().lastGraphemeStart())
         currentPreview = confirmedBuffer.toString()
         listener.onComposingTextUpdated(currentPreview)
     }
@@ -386,7 +381,7 @@ class KeyboardInputCoordinator(
 
     private fun createHiraganaProcessor(method: CharacterInputMethod): InputProcessor {
         return when (method) {
-            CharacterInputMethod.TWOTOUCH -> HiraganaTwoTouchProcessor(this)
+            CharacterInputMethod.TWOTOUCH -> HiraganaTwoTouchProcessor(this) { hiraganaAlphanumericWidth }
             CharacterInputMethod.TOGGLE -> HiraganaToggleProcessor(this)
         }
     }

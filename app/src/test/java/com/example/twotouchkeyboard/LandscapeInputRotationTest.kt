@@ -44,6 +44,7 @@ class LandscapeInputRotationTest {
         kotlinx.coroutines.runBlocking {
             val repository = SettingsRepository(ApplicationProvider.getApplicationContext())
             repository.setHiraganaInputMode(CharacterInputMethod.TWOTOUCH)
+            repository.setHiraganaAlphanumericWidth(HiraganaAlphanumericWidth.FULL_WIDTH)
             repository.setAlphabetInputMode(CharacterInputMethod.TOGGLE)
             repository.setToggleAutoCommitTimeoutMs(60_000)
         }
@@ -81,6 +82,33 @@ class LandscapeInputRotationTest {
     }
 
     @Test
+    fun numberMode_hyphenLabelMatchesCommittedCharacter() {
+        val field = attachField(service, "")
+        press(R.id.key_star)
+        press(R.id.key_star)
+        idle()
+        assertEquals("-", label(R.id.key_text_modifier))
+        press(R.id.key_text_modifier)
+        assertEquals("-", field.editable.toString())
+    }
+
+    @Test
+    fun pin_startsInNumberModeAndCommitsDigitsDirectly() {
+        val field = attachField(service, "")
+        val info = editorInfo().apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        service.onStartInput(info, false)
+        service.onStartInputView(info, false)
+        idle()
+        assertEquals("1→あ", label(R.id.key_star))
+        press(R.id.key_1)
+        press(R.id.key_0)
+        assertEquals("10", field.editable.toString())
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(field.editable!!))
+    }
+
+    @Test
     fun rotation_keepsTwoTouchFirstStrokeWaiting() {
         assertTrue(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
         press(R.id.key_1)
@@ -102,6 +130,76 @@ class LandscapeInputRotationTest {
         assertEquals("か", label(R.id.key_2))
         assertEquals("は", label(R.id.key_6))
         assertEquals("わ", label(R.id.key_0))
+    }
+
+    @Test
+    fun rotation_keepsWidthOfPendingKeyAndUsesNewSettingOnNextStroke() {
+        val field = attachField(service, "")
+        press(R.id.key_2)
+        press(R.id.key_1) // か
+        press(R.id.key_1)
+        idle()
+        assertEquals("Ａ", label(R.id.key_6))
+
+        val repository = SettingsRepository(ApplicationProvider.getApplicationContext())
+        kotlinx.coroutines.runBlocking {
+            repository.setHiraganaAlphanumericWidth(HiraganaAlphanumericWidth.HALF_WIDTH)
+        }
+        val coordinator = TwoTouchKeyboardService::class.java.getDeclaredField("coordinator").run {
+            isAccessible = true
+            get(service) as KeyboardInputCoordinator
+        }
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (coordinator.hiraganaAlphanumericWidth != HiraganaAlphanumericWidth.HALF_WIDTH &&
+            System.nanoTime() < deadline
+        ) {
+            Thread.sleep(10)
+            idle()
+        }
+        assertEquals(HiraganaAlphanumericWidth.HALF_WIDTH, coordinator.hiraganaAlphanumericWidth)
+        rotate()
+        assertEquals("Ａ", label(R.id.key_6))
+        press(R.id.key_6)
+
+        press(R.id.key_1)
+        idle()
+        assertEquals("A", label(R.id.key_6))
+        press(R.id.key_6)
+        press(R.id.key_9)
+        press(R.id.key_6)
+        assertEquals("かＡA1", field.editable.toString())
+        assertEquals(0, BaseInputConnection.getComposingSpanStart(field.editable!!))
+        press(R.id.key_enter)
+        assertEquals("かＡA1", field.editable.toString())
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(field.editable!!))
+    }
+
+    @Test
+    fun rotation_keepsSmallKanaLabelsAndComposingTextEditable() {
+        val field = attachField(service, "")
+        press(R.id.key_4)
+        press(R.id.key_2) // ち
+        press(R.id.key_0)
+        idle()
+        rotate()
+        assertEquals("ょ", label(R.id.key_4))
+        assertEquals("っ", label(R.id.key_5))
+        press(R.id.key_4)
+        press(R.id.key_0)
+        press(R.id.key_5)
+        assertEquals("ちょっ", field.editable.toString())
+        press(R.id.key_delete)
+        assertEquals("ちょ", field.editable.toString())
+
+        press(R.id.key_0)
+        press(R.id.key_5)
+        press(R.id.key_4)
+        press(R.id.key_5)
+        assertEquals("ちょっと", field.editable.toString())
+        assertEquals(0, BaseInputConnection.getComposingSpanStart(field.editable!!))
+        press(R.id.key_enter)
+        assertEquals("ちょっと", field.editable.toString())
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(field.editable!!))
     }
 
     @Test

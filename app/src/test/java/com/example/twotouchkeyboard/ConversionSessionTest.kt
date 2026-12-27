@@ -6,6 +6,37 @@ import org.junit.Test
 
 class ConversionSessionTest {
     @Test
+    fun characterTypes_preserveSelectionWhenOrdinaryResultsArriveAndRevealThemOnCancel() {
+        val session = ConversionSession()
+        assertEquals(true, session.activateCharacterTypes("がっこう"))
+        session.selectNextCandidate()
+        session.setCandidates(listOf("学校"))
+        assertEquals("ガッコウ", session.getSelectedCandidate())
+        assertEquals("", session.getRemainingSuffix("がっこう"))
+        session.selectNextCandidate()
+        assertEquals("ｶﾞｯｺｳ", session.getSelectedCandidate())
+        session.selectNextCandidate()
+        assertEquals("がっこう", session.getSelectedCandidate())
+        session.deactivate()
+        assertEquals(listOf("学校"), session.getCandidates())
+        assertEquals(false, session.isActive)
+        assertEquals(false, session.isCharacterTypeConversion)
+        session.activateCharacterTypes("がっこう")
+        session.clear()
+        assertEquals(false, session.isCharacterTypeConversion)
+        assertNull(session.getSelectedCandidate())
+    }
+
+    @Test
+    fun unconvertibleText_keepsOrdinaryCandidates() {
+        val session = ConversionSession()
+        session.setCandidates(listOf("！？"))
+        assertEquals(false, session.activateCharacterTypes("！？"))
+        assertEquals(listOf("！？"), session.getCandidates())
+        assertEquals(false, session.isActive)
+    }
+
+    @Test
     fun dismissingCompletion_preservesTheNormalListAndDoesNotLeakAcrossRequests() {
         val session = ConversionSession()
         val words = listOf("よろしく", "宜しく", "よろしくお願いします")

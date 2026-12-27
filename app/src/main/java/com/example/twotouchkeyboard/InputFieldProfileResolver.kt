@@ -16,7 +16,8 @@ object InputFieldProfileResolver {
         val variation = inputType and InputType.TYPE_MASK_VARIATION
 
         if (isPasswordInputType(inputType, variation)) {
-            return passwordProfile(preferredMode = InputMode.ALPHABET)
+            val mode = if (typeClass == InputType.TYPE_CLASS_NUMBER) InputMode.NUMBER else InputMode.ALPHABET
+            return passwordProfile(preferredMode = mode)
         }
 
         when (typeClass) {

@@ -1,7 +1,9 @@
 package com.example.twotouchkeyboard
 
 import android.content.Context
+import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnectionWrapper
 import android.widget.EditText
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -64,6 +66,71 @@ class SelectedTextDeletionTest {
                 assertEquals(editor.selectionStart, editor.selectionEnd)
             }
         }
+    }
+
+    @Test
+    fun deleteAtCursor_removesOneGraphemeAndKeepsBothSides() {
+        val editor = EditText(ApplicationProvider.getApplicationContext<Context>())
+        val coordinator = coordinator(editor)
+        coordinator.bindInputConnection(editor.onCreateInputConnection(EditorInfo())!!)
+        for (character in listOf("😀", "👍🏽", "👩‍💻", "👨‍👩‍👧‍👦", "🇯🇵", "❤️", "1️⃣", "か\u3099", "e\u0301")) {
+            editor.setText("前${character}後")
+            editor.setSelection(1 + character.length)
+
+            coordinator.onDelete()
+
+            assertEquals(character, "前後", editor.text.toString())
+            assertEquals(character, 1, editor.selectionStart)
+        }
+    }
+
+    @Test
+    fun deleteComposing_removesWholeGrapheme() {
+        val editor = EditText(ApplicationProvider.getApplicationContext<Context>())
+        val coordinator = coordinator(editor)
+        coordinator.bindInputConnection(editor.onCreateInputConnection(EditorInfo())!!)
+        coordinator.setComposingFromConversion("あ👩🏽‍💻")
+
+        coordinator.onDelete()
+
+        assertEquals("あ", coordinator.getComposingText())
+        assertEquals("あ", editor.text.toString())
+    }
+
+    @Test
+    fun deletePassword_doesNotReadTextBeforeCursor() {
+        val editor = EditText(ApplicationProvider.getApplicationContext<Context>())
+        val coordinator = coordinator(editor)
+        val info = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        coordinator.applyEditorInfo(info)
+        val connection = editor.onCreateInputConnection(EditorInfo())!!
+        coordinator.bindInputConnection(object : InputConnectionWrapper(connection, false) {
+            override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? = error("Password read")
+        })
+        editor.setText("a😀")
+        editor.setSelection(editor.length())
+
+        coordinator.onDelete()
+
+        assertEquals("a", editor.text.toString())
+    }
+
+    @Test
+    fun deleteWithoutCursorContext_fallsBackToOneCodePoint() {
+        val editor = EditText(ApplicationProvider.getApplicationContext<Context>())
+        val coordinator = coordinator(editor)
+        val connection = editor.onCreateInputConnection(EditorInfo())!!
+        coordinator.bindInputConnection(object : InputConnectionWrapper(connection, false) {
+            override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? = null
+        })
+        editor.setText("前😀後")
+        editor.setSelection(3)
+
+        coordinator.onDelete()
+
+        assertEquals("前後", editor.text.toString())
     }
 
     @Test

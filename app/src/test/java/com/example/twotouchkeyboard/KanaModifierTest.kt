@@ -46,6 +46,13 @@ class KanaModifierTest {
     }
 
     @Test
+    fun cycle_u_keepsSmallKanaFirstThenAddsDakuten() {
+        assertEquals('ぅ', KanaModifier.cycle('う'))
+        assertEquals('ゔ', KanaModifier.cycle('ぅ'))
+        assertEquals('う', KanaModifier.cycle('ゔ'))
+    }
+
+    @Test
     fun cycle_tsu_cyclesSmallThenDakuten() {
         assertEquals('っ', KanaModifier.cycle('つ'))
         assertEquals('づ', KanaModifier.cycle('っ'))

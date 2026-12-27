@@ -21,6 +21,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.twotouchkeyboard.SettingsNavigationRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -57,11 +58,12 @@ fun UserDictionarySection() {
         }
     }
 
-    Text("単語・定型文", style = MaterialTheme.typography.titleMedium)
-    Text("登録した読みと一致すると、変換候補に表示します。学習履歴を消去しても登録は残ります。")
-    Button(onClick = { showList = true }, modifier = Modifier.fillMaxWidth()) {
-        Text("ユーザー辞書（${snapshot.entries.size}件）")
-    }
+    SettingsNavigationRow(
+        title = "ユーザー辞書",
+        description = "単語・定型文の登録と編集",
+        value = "${snapshot.entries.size}件",
+        onClick = { showList = true },
+    )
     if (!showList) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
     if (showList && !editing && deleteId == null && detailId == null) {

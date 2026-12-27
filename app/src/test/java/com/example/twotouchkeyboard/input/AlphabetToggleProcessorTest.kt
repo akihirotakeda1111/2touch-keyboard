@@ -32,6 +32,7 @@ class AlphabetToggleProcessorTest {
         override fun onProcessorStateChanged() = Unit
         override fun getConfirmedBuffer(): String = ""
         override fun getComposingPreview(): String = ""
+        override fun isPassthroughEnabled(): Boolean = false
         override fun deleteLastConfirmedCharacter() = Unit
         override fun replaceLastConfirmedCharacter(newChar: Char) = Unit
         override fun commitComposingText(ic: android.view.inputmethod.InputConnection) = Unit
