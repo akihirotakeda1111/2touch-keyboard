@@ -64,7 +64,7 @@ class HiraganaTwoTouchProcessor(
         val appended = TwoTouchExtensionSupport.appendFromSecondKey(
             row = row,
             key = key,
-            primaryRows = KeyboardMappings.hiraganaRows,
+            primaryRows = KeyboardMappings.hiraganaTwoTouchRows,
             extensionRows = KeyboardMappings.hiraganaExtensionRows,
             append = host::appendConfirmedCharacter,
         )
@@ -80,7 +80,7 @@ class HiraganaTwoTouchProcessor(
                     return TwoTouchExtensionSupport.waitingLabel(
                         row = active.row,
                         key = KeyboardKey.Digit(number),
-                        primaryRows = KeyboardMappings.hiraganaRows,
+                        primaryRows = KeyboardMappings.hiraganaTwoTouchRows,
                         extensionRows = KeyboardMappings.hiraganaExtensionRows,
                     ).orEmpty()
                 }
@@ -98,7 +98,7 @@ class HiraganaTwoTouchProcessor(
                     return TwoTouchExtensionSupport.waitingLabel(
                         row = active.row,
                         key = KeyboardKey.Zero,
-                        primaryRows = KeyboardMappings.hiraganaRows,
+                        primaryRows = KeyboardMappings.hiraganaTwoTouchRows,
                         extensionRows = KeyboardMappings.hiraganaExtensionRows,
                     ).orEmpty()
                 }

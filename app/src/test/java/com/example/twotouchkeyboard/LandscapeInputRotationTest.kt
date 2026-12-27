@@ -132,6 +132,34 @@ class LandscapeInputRotationTest {
     }
 
     @Test
+    fun rotation_keepsSmallKanaLabelsAndComposingTextEditable() {
+        val field = attachField(service, "")
+        press(R.id.key_4)
+        press(R.id.key_2) // ち
+        press(R.id.key_0)
+        idle()
+        rotate()
+        assertEquals("ょ", label(R.id.key_4))
+        assertEquals("っ", label(R.id.key_5))
+        press(R.id.key_4)
+        press(R.id.key_0)
+        press(R.id.key_5)
+        assertEquals("ちょっ", field.editable.toString())
+        press(R.id.key_delete)
+        assertEquals("ちょ", field.editable.toString())
+
+        press(R.id.key_0)
+        press(R.id.key_5)
+        press(R.id.key_4)
+        press(R.id.key_5)
+        assertEquals("ちょっと", field.editable.toString())
+        assertEquals(0, BaseInputConnection.getComposingSpanStart(field.editable!!))
+        press(R.id.key_enter)
+        assertEquals("ちょっと", field.editable.toString())
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(field.editable!!))
+    }
+
+    @Test
     fun rotation_releasesHeldDeleteKey() {
         val delete = keyboard.findViewById<Button>(R.id.key_delete)
         val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 1f, 1f, 0)

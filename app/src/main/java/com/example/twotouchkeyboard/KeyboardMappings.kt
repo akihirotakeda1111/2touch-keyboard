@@ -23,6 +23,12 @@ object KeyboardMappings {
         9 to "らりるれろ",
     )
 
+    /** ケータイ打ちの巡回順はそのままに、2タッチの空き4枠に小書きかなを追加する。 */
+    val hiraganaTwoTouchRows: Map<Int, String> = hiraganaRows + mapOf(
+        8 to (hiraganaRows.getValue(8) + "ゃゅ"),
+        0 to (hiraganaRows.getValue(0) + "ょっ"),
+    )
+
     val alphabetRows: Map<Int, String> = mapOf(
         1 to "abc",
         2 to "def",
@@ -34,6 +40,9 @@ object KeyboardMappings {
         8 to "vwx",
         9 to "yz",
     )
+
+    /** 英字2タッチの0行は、拡張キーの「67890」と合わせて2打目の数字を入力する。 */
+    val alphabetTwoTouchRows: Map<Int, String> = alphabetRows + (0 to "12345")
 
     const val symbolRow: String = "、。？！・"
 
@@ -63,7 +72,6 @@ object KeyboardMappings {
         6 to extensionSlots(7 to '!', 8 to '?', 9 to '-', 0 to '/'),
         7 to extensionSlots(6 to '¥', 7 to '&', 8 to ',', 9 to '.', 0 to '・'),
         8 to extensionSlots(6 to '(', 7 to ')', 8 to '*', 9 to '#', 0 to '$'),
-        9 to extensionRow("12345"),
     )
 
     /** 英字トグル入力の 0 キー用数字列 */

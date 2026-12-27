@@ -74,7 +74,7 @@ class AlphabetTwoTouchProcessor(
         val appended = TwoTouchExtensionSupport.appendFromSecondKey(
             row = row,
             key = key,
-            primaryRows = KeyboardMappings.alphabetRows,
+            primaryRows = KeyboardMappings.alphabetTwoTouchRows,
             extensionRows = KeyboardMappings.alphabetExtensionRows,
             append = host::appendConfirmedCharacter,
             maxPrimarySecondKey = 6,
@@ -93,7 +93,7 @@ class AlphabetTwoTouchProcessor(
                 return TwoTouchExtensionSupport.waitingLabel(
                     row = row,
                     key = KeyboardKey.Digit(number),
-                    primaryRows = KeyboardMappings.alphabetRows,
+                    primaryRows = KeyboardMappings.alphabetTwoTouchRows,
                     extensionRows = KeyboardMappings.alphabetExtensionRows,
                     maxPrimarySecondKey = 6,
                     preferExtensionOnConflict = true,
@@ -111,7 +111,7 @@ class AlphabetTwoTouchProcessor(
                 return TwoTouchExtensionSupport.waitingLabel(
                     row = row,
                     key = KeyboardKey.Zero,
-                    primaryRows = KeyboardMappings.alphabetRows,
+                    primaryRows = KeyboardMappings.alphabetTwoTouchRows,
                     extensionRows = KeyboardMappings.alphabetExtensionRows,
                     maxPrimarySecondKey = 6,
                     preferExtensionOnConflict = true,

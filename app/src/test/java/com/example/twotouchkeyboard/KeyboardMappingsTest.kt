@@ -2,6 +2,7 @@ package com.example.twotouchkeyboard
 
 import com.example.twotouchkeyboard.input.TwoTouchExtensionSupport
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -13,6 +14,62 @@ class KeyboardMappingsTest {
         assertEquals("わをん", KeyboardMappings.hiraganaRows[0])
         assertEquals("ら", KeyboardMappings.hiraganaRowHeadLabels[9])
         assertEquals("わ", KeyboardMappings.hiraganaRowHeadLabels[0])
+    }
+
+    @Test
+    fun hiraganaTwoTouch_allKeyPairsMatchLabelsAndComposingText() {
+        // 1打目は0〜9、各行の2打目は1〜9、0の順。
+        val rows = listOf(
+            "わをんょっ６７８９０",
+            "あいうえおＡＢＣＤＥ",
+            "かきくけこＦＧＨＩＪ",
+            "さしすせそＫＬＭＮＯ",
+            "たちつてとＰＱＲＳＴ",
+            "なにぬねのＵＶＷＸＹ",
+            "はひふへほＺ！？ー／",
+            "まみむめも￥＆、。・",
+            "やゆよゃゅ（）＊＃＄",
+            "らりるれろ１２３４５",
+        )
+        val input = coordinator()
+        for ((first, row) in rows.withIndex()) {
+            for (second in 0..9) {
+                val pair = "$first$second"
+                val expected = row[(second + 9) % 10].toString()
+                input.onKeyPressed(key(first))
+                assertEquals(pair, expected, input.getKeyLabel(key(second)))
+                input.onKeyPressed(key(second))
+                assertEquals(pair, expected, input.getComposingText())
+                assertFalse(pair, input.isMidCharacterInput())
+                input.clearComposingText()
+            }
+        }
+    }
+
+    @Test
+    fun hiraganaToggle_yaAndWaStillCycleOverThreeCharacters() {
+        for ((number, row) in mapOf(8 to "やゆよ", 0 to "わをん")) {
+            val input = coordinator()
+            input.setHiraganaInputMethod(CharacterInputMethod.TOGGLE)
+            for (expected in row + row.first()) {
+                input.onKeyPressed(key(number))
+                assertEquals(row, input.getKeyLabel(key(number)))
+                assertEquals(expected.toString(), input.getComposingText())
+            }
+        }
+    }
+
+    @Test
+    fun directlyEnteredSmallKana_followExistingModifierCycles() {
+        for ((pair, cycle) in mapOf("84" to "ゃやゃ", "85" to "ゅゆゅ", "04" to "ょよょ", "05" to "っづつっ")) {
+            val input = coordinator()
+            pair.forEach { input.onKeyPressed(key(it.digitToInt())) }
+            assertEquals(cycle.first().toString(), input.getComposingText())
+            for (expected in cycle.drop(1)) {
+                input.applyTextModifier()
+                assertEquals(pair, expected.toString(), input.getComposingText())
+            }
+        }
     }
 
     @Test
@@ -30,20 +87,66 @@ class KeyboardMappingsTest {
     }
 
     @Test
+    fun alphabetTwoTouch_zeroThenDigit_appendsMatchingDigitAndReturnsToLetters() {
+        val input = coordinator()
+        input.setAlphabetInputMethod(CharacterInputMethod.TWOTOUCH)
+        input.cycleInputMode()
+        val expected = StringBuilder()
+        for (digit in 0..9) {
+            input.onKeyPressed(KeyboardKey.Zero)
+            assertEquals(digit.toString(), input.getKeyLabel(key(digit)))
+            input.onKeyPressed(key(digit))
+            expected.append(digit)
+            assertEquals(expected.toString(), input.getComposingText())
+            assertFalse(input.isMidCharacterInput())
+            assertEquals("abc", input.getKeyLabel(key(1)))
+        }
+        input.onKeyPressed(key(1))
+        input.onKeyPressed(key(1))
+        assertEquals("0123456789a", input.getComposingText())
+    }
+
+    @Test
+    fun alphabetTwoTouch_nineOnlyOffersYAndZ() {
+        val input = coordinator()
+        input.setAlphabetInputMethod(CharacterInputMethod.TWOTOUCH)
+        input.cycleInputMode()
+        input.onKeyPressed(key(9))
+        for (second in listOf(3, 4, 5, 6, 7, 8, 9, 0)) {
+            assertEquals("", input.getKeyLabel(key(second)))
+            input.onKeyPressed(key(second))
+            assertEquals("", input.getComposingText())
+        }
+        assertEquals("y", input.getKeyLabel(key(1)))
+        assertEquals("z", input.getKeyLabel(key(2)))
+        input.onKeyPressed(key(1))
+        input.onKeyPressed(key(9))
+        input.onKeyPressed(key(2))
+        assertEquals("yz", input.getComposingText())
+    }
+
+    @Test
     fun waitingLabel_returnsNullForUnavailableSecondTouchKeys() {
         assertNull(
             TwoTouchExtensionSupport.waitingLabel(
-                row = 8,
+                row = 1,
                 key = KeyboardKey.Digit(4),
-                primaryRows = KeyboardMappings.hiraganaRows,
-                extensionRows = KeyboardMappings.hiraganaExtensionRows,
+                primaryRows = KeyboardMappings.alphabetTwoTouchRows,
+                extensionRows = KeyboardMappings.alphabetExtensionRows,
             ),
         )
     }
 
     @Test
     fun alphabetToggleDigitRow_containsZeroThroughNine() {
-        assertEquals("0123456789", KeyboardMappings.alphabetToggleDigitRow)
+        val input = coordinator()
+        input.setAlphabetInputMethod(CharacterInputMethod.TOGGLE)
+        input.cycleInputMode()
+        for (digit in "01234567890") {
+            input.onKeyPressed(KeyboardKey.Zero)
+            assertEquals("0123456789", input.getKeyLabel(KeyboardKey.Zero))
+            assertEquals(digit.toString(), input.getComposingText())
+        }
     }
 
     @Test
@@ -53,7 +156,7 @@ class KeyboardMappingsTest {
             TwoTouchExtensionSupport.waitingLabel(
                 row = 9,
                 key = KeyboardKey.Digit(6),
-                primaryRows = KeyboardMappings.hiraganaRows,
+                primaryRows = KeyboardMappings.hiraganaTwoTouchRows,
                 extensionRows = KeyboardMappings.hiraganaExtensionRows,
             ),
         )
@@ -62,16 +165,15 @@ class KeyboardMappingsTest {
             TwoTouchExtensionSupport.waitingLabel(
                 row = 0,
                 key = KeyboardKey.Zero,
-                primaryRows = KeyboardMappings.hiraganaRows,
+                primaryRows = KeyboardMappings.hiraganaTwoTouchRows,
                 extensionRows = KeyboardMappings.hiraganaExtensionRows,
             ),
         )
-        assertEquals(
-            "1",
+        assertNull(
             TwoTouchExtensionSupport.waitingLabel(
                 row = 9,
                 key = KeyboardKey.Digit(6),
-                primaryRows = KeyboardMappings.alphabetRows,
+                primaryRows = KeyboardMappings.alphabetTwoTouchRows,
                 extensionRows = KeyboardMappings.alphabetExtensionRows,
                 maxPrimarySecondKey = 6,
                 preferExtensionOnConflict = true,
@@ -82,7 +184,7 @@ class KeyboardMappingsTest {
             TwoTouchExtensionSupport.waitingLabel(
                 row = 0,
                 key = KeyboardKey.Zero,
-                primaryRows = KeyboardMappings.alphabetRows,
+                primaryRows = KeyboardMappings.alphabetTwoTouchRows,
                 extensionRows = KeyboardMappings.alphabetExtensionRows,
                 maxPrimarySecondKey = 6,
                 preferExtensionOnConflict = true,
@@ -118,8 +220,7 @@ class KeyboardMappingsTest {
         assertEquals("&", extensionChar(row = 7, secondKey = 7))
         assertEquals("(", extensionChar(row = 8, secondKey = 6))
         assertEquals(")", extensionChar(row = 8, secondKey = 7))
-        assertEquals("1", extensionChar(row = 9, secondKey = 6))
-        assertEquals("5", extensionChar(row = 9, secondKey = 0))
+        assertNull(KeyboardMappings.alphabetExtensionRows[9])
     }
 
     @Test
@@ -128,7 +229,7 @@ class KeyboardMappingsTest {
         val appendedResult = TwoTouchExtensionSupport.appendFromSecondKey(
             row = 6,
             key = KeyboardKey.Digit(3),
-            primaryRows = KeyboardMappings.alphabetRows,
+            primaryRows = KeyboardMappings.alphabetTwoTouchRows,
             extensionRows = KeyboardMappings.alphabetExtensionRows,
             maxPrimarySecondKey = 6,
             preferExtensionOnConflict = true,
@@ -145,7 +246,7 @@ class KeyboardMappingsTest {
         val appendedResult = TwoTouchExtensionSupport.appendFromSecondKey(
             row = 7,
             key = KeyboardKey.Digit(6),
-            primaryRows = KeyboardMappings.alphabetRows,
+            primaryRows = KeyboardMappings.alphabetTwoTouchRows,
             extensionRows = KeyboardMappings.alphabetExtensionRows,
             maxPrimarySecondKey = 6,
             preferExtensionOnConflict = true,
@@ -162,7 +263,7 @@ class KeyboardMappingsTest {
         val appendedResult = TwoTouchExtensionSupport.appendFromSecondKey(
             row = 1,
             key = KeyboardKey.Zero,
-            primaryRows = KeyboardMappings.hiraganaRows,
+            primaryRows = KeyboardMappings.hiraganaTwoTouchRows,
             extensionRows = KeyboardMappings.hiraganaExtensionRows,
             append = { appended = it },
         )
@@ -170,6 +271,17 @@ class KeyboardMappingsTest {
         assertEquals(true, appendedResult)
         assertEquals("Ｅ", appended)
     }
+
+    private fun key(number: Int) = if (number == 0) KeyboardKey.Zero else KeyboardKey.Digit(number)
+
+    private fun coordinator() = KeyboardInputCoordinator(object : KeyboardInputCoordinator.Listener {
+        override fun onStateChanged() = Unit
+        override fun onComposingTextUpdated(composingText: String) = Unit
+        override fun onInputModeChanged(mode: InputMode) = Unit
+        override fun scheduleToggleAutoCommit(onTimeout: () -> Unit) = Unit
+        override fun cancelToggleAutoCommit() = Unit
+        override fun requestHideSoftInput() = Unit
+    })
 
     private fun charAt(
         rows: Map<Int, ExtensionSlots>,
