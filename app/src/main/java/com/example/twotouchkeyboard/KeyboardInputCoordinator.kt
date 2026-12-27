@@ -36,14 +36,14 @@ class KeyboardInputCoordinator(
 
     private var currentInputMode: InputMode = InputMode.HIRAGANA
 
-    private var hiraganaProcessor: InputProcessor =
-        HiraganaTwoTouchProcessor(this)
+    var hiraganaAlphanumericWidth = HiraganaAlphanumericWidth.FULL_WIDTH
+    private var hiraganaInputMethod: CharacterInputMethod = CharacterInputMethod.TWOTOUCH
+    private var hiraganaProcessor: InputProcessor = createHiraganaProcessor(hiraganaInputMethod)
     private var alphabetProcessor: InputProcessor =
         AlphabetToggleProcessor(this)
     private var numberProcessor: InputProcessor =
         NumberInputProcessor(this)
 
-    private var hiraganaInputMethod: CharacterInputMethod = CharacterInputMethod.TWOTOUCH
     private var alphabetInputMethod: CharacterInputMethod = CharacterInputMethod.TOGGLE
     private var editorSyncSuppressed = false
 
@@ -381,7 +381,7 @@ class KeyboardInputCoordinator(
 
     private fun createHiraganaProcessor(method: CharacterInputMethod): InputProcessor {
         return when (method) {
-            CharacterInputMethod.TWOTOUCH -> HiraganaTwoTouchProcessor(this)
+            CharacterInputMethod.TWOTOUCH -> HiraganaTwoTouchProcessor(this) { hiraganaAlphanumericWidth }
             CharacterInputMethod.TOGGLE -> HiraganaToggleProcessor(this)
         }
     }

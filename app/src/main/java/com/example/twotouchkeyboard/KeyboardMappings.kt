@@ -9,6 +9,12 @@ package com.example.twotouchkeyboard
 /** 第2タッチキー (6,7,8,9,0) → 文字 */
 typealias ExtensionSlots = Map<Int, Char>
 
+enum class HiraganaAlphanumericWidth {
+    FULL_WIDTH,
+    HALF_WIDTH,
+    HALF_WIDTH_DIGITS_ONLY,
+}
+
 object KeyboardMappings {
     val hiraganaRows: Map<Int, String> = mapOf(
         0 to "わをん",
@@ -66,6 +72,23 @@ object KeyboardMappings {
         9 to extensionRow("１２３４５"),
         0 to extensionRow("６７８９０"),
     )
+
+    // 全角の割り当てから起動時に作り、記号や長音はどの設定でも維持する。
+    private val hiraganaExtensionsByWidth = HiraganaAlphanumericWidth.entries.associateWith { width ->
+        if (width == HiraganaAlphanumericWidth.FULL_WIDTH) return@associateWith hiraganaExtensionRows
+        hiraganaExtensionRows.mapValues { (_, slots) ->
+            slots.mapValues { (_, char) ->
+                when {
+                    char in '０'..'９' -> '0' + (char - '０')
+                    width == HiraganaAlphanumericWidth.HALF_WIDTH && char in 'Ａ'..'Ｚ' -> 'A' + (char - 'Ａ')
+                    else -> char
+                }
+            }
+        }
+    }
+
+    fun hiraganaExtensionRowsFor(width: HiraganaAlphanumericWidth): Map<Int, ExtensionSlots> =
+        hiraganaExtensionsByWidth.getValue(width)
 
     val alphabetExtensionRows: Map<Int, ExtensionSlots> = mapOf(
         0 to extensionRow("67890"),

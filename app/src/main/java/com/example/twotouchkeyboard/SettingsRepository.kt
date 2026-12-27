@@ -11,7 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "keyboard_settings",
 )
 
@@ -22,6 +22,13 @@ class SettingsRepository(
         context.settingsDataStore.data.map { preferences ->
             preferences[PREF_HIRAGANA_INPUT_MODE]?.toCharacterInputMethod()
                 ?: CharacterInputMethod.TWOTOUCH
+        }
+
+    val hiraganaAlphanumericWidth: Flow<HiraganaAlphanumericWidth> =
+        context.settingsDataStore.data.map { preferences ->
+            val name = preferences[PREF_HIRAGANA_ALPHANUMERIC_WIDTH]
+            HiraganaAlphanumericWidth.entries.firstOrNull { it.name == name }
+                ?: HiraganaAlphanumericWidth.FULL_WIDTH
         }
 
     val alphabetInputMode: Flow<CharacterInputMethod> =
@@ -48,6 +55,12 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setHiraganaAlphanumericWidth(width: HiraganaAlphanumericWidth) {
+        context.settingsDataStore.edit { preferences ->
+            preferences[PREF_HIRAGANA_ALPHANUMERIC_WIDTH] = width.name
+        }
+    }
+
     suspend fun setAlphabetInputMode(method: CharacterInputMethod) {
         context.settingsDataStore.edit { preferences ->
             preferences[PREF_ALPHABET_INPUT_MODE] = method.name
@@ -68,6 +81,7 @@ class SettingsRepository(
 
     companion object {
         val PREF_HIRAGANA_INPUT_MODE = stringPreferencesKey("pref_hiragana_input_mode")
+        val PREF_HIRAGANA_ALPHANUMERIC_WIDTH = stringPreferencesKey("pref_hiragana_alphanumeric_width")
         val PREF_ALPHABET_INPUT_MODE = stringPreferencesKey("pref_alphabet_input_mode")
         val PREF_TOGGLE_AUTO_COMMIT_TIMEOUT_MS =
             intPreferencesKey("pref_toggle_auto_commit_timeout_ms")

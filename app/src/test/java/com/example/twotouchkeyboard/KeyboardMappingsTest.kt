@@ -17,9 +17,9 @@ class KeyboardMappingsTest {
     }
 
     @Test
-    fun hiraganaTwoTouch_allKeyPairsMatchLabelsAndComposingText() {
+    fun hiraganaTwoTouch_allKeyPairsMatchLabelsAndComposingTextForEveryWidth() {
         // 1打目は0〜9、各行の2打目は1〜9、0の順。
-        val rows = listOf(
+        val full = listOf(
             "わをんょっ６７８９０",
             "あいうえおＡＢＣＤＥ",
             "かきくけこＦＧＨＩＪ",
@@ -31,19 +31,81 @@ class KeyboardMappingsTest {
             "やゆよゃゅ（）＊＃＄",
             "らりるれろ１２３４５",
         )
+        val digitsOnly = full.toMutableList().apply {
+            this[0] = "わをんょっ67890"
+            this[9] = "らりるれろ12345"
+        }
+        val half = digitsOnly.toMutableList().apply {
+            this[1] = "あいうえおABCDE"
+            this[2] = "かきくけこFGHIJ"
+            this[3] = "さしすせそKLMNO"
+            this[4] = "たちつてとPQRST"
+            this[5] = "なにぬねのUVWXY"
+            this[6] = "はひふへほZ！？ー／"
+        }
         val input = coordinator()
-        for ((first, row) in rows.withIndex()) {
-            for (second in 0..9) {
-                val pair = "$first$second"
-                val expected = row[(second + 9) % 10].toString()
-                input.onKeyPressed(key(first))
-                assertEquals(pair, expected, input.getKeyLabel(key(second)))
-                input.onKeyPressed(key(second))
-                assertEquals(pair, expected, input.getComposingText())
-                assertFalse(pair, input.isMidCharacterInput())
-                input.clearComposingText()
+        for (width in HiraganaAlphanumericWidth.entries) {
+            input.hiraganaAlphanumericWidth = width
+            val rows = when (width) {
+                HiraganaAlphanumericWidth.FULL_WIDTH -> full
+                HiraganaAlphanumericWidth.HALF_WIDTH -> half
+                HiraganaAlphanumericWidth.HALF_WIDTH_DIGITS_ONLY -> digitsOnly
+            }
+            for ((first, row) in rows.withIndex()) {
+                for ((index, digit) in "1234567890".withIndex()) {
+                    val second = key(digit.digitToInt())
+                    val pair = "$width $first$digit"
+                    val expected = row[index].toString()
+                    input.onKeyPressed(key(first))
+                    assertEquals(pair, expected, input.getKeyLabel(second))
+                    input.onKeyPressed(second)
+                    assertEquals(pair, expected, input.getComposingText())
+                    assertFalse(pair, input.isMidCharacterInput())
+                    input.clearComposingText()
+                }
             }
         }
+    }
+
+    @Test
+    fun widthChange_appliesFromNextFirstStrokeWithoutRewritingComposingText() {
+        val input = coordinator()
+        input.onKeyPressed(key(1))
+        assertEquals("Ａ", input.getKeyLabel(key(6)))
+        input.hiraganaAlphanumericWidth = HiraganaAlphanumericWidth.HALF_WIDTH
+        assertEquals("Ａ", input.getKeyLabel(key(6)))
+        input.onKeyPressed(key(6))
+
+        input.onKeyPressed(key(1))
+        assertEquals("A", input.getKeyLabel(key(6)))
+        input.onKeyPressed(key(6))
+        input.onKeyPressed(key(0))
+        input.hiraganaAlphanumericWidth = HiraganaAlphanumericWidth.FULL_WIDTH
+        assertEquals("0", input.getKeyLabel(key(0)))
+        input.onKeyPressed(key(0))
+        input.onKeyPressed(key(0))
+        input.onKeyPressed(key(0))
+
+        assertEquals("ＡA0０", input.getComposingText())
+        assertEquals(InputMode.HIRAGANA, input.getInputMode())
+    }
+
+    @Test
+    fun hiraganaWidth_survivesToggleAndDoesNotChangeAlphabetKeys() {
+        val input = coordinator()
+        input.hiraganaAlphanumericWidth = HiraganaAlphanumericWidth.HALF_WIDTH_DIGITS_ONLY
+        input.setHiraganaInputMethod(CharacterInputMethod.TOGGLE)
+        input.onKeyPressed(key(9))
+        assertEquals("ら", input.getComposingText())
+        input.setHiraganaInputMethod(CharacterInputMethod.TWOTOUCH)
+        "1696".forEach { input.onKeyPressed(key(it.digitToInt())) }
+        assertEquals("らＡ1", input.getComposingText())
+
+        input.clearComposingText()
+        input.setAlphabetInputMethod(CharacterInputMethod.TWOTOUCH)
+        input.cycleInputMode()
+        "1101".forEach { input.onKeyPressed(key(it.digitToInt())) }
+        assertEquals("a1", input.getComposingText())
     }
 
     @Test

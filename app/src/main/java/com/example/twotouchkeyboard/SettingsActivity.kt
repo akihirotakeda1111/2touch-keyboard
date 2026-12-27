@@ -381,6 +381,9 @@ private fun SettingsScreen(
     val hiraganaMode by repository.hiraganaInputMode.collectAsStateWithLifecycle(
         initialValue = CharacterInputMethod.TWOTOUCH,
     )
+    val alphanumericWidth by repository.hiraganaAlphanumericWidth.collectAsStateWithLifecycle(
+        initialValue = HiraganaAlphanumericWidth.FULL_WIDTH,
+    )
     val alphabetMode by repository.alphabetInputMode.collectAsStateWithLifecycle(
         initialValue = CharacterInputMethod.TOGGLE,
     )
@@ -414,6 +417,13 @@ private fun SettingsScreen(
                     scope.launch { repository.setHiraganaInputMode(method) }
                 },
             )
+
+            if (hiraganaMode == CharacterInputMethod.TWOTOUCH) {
+                Spacer(modifier = Modifier.height(16.dp))
+                HiraganaAlphanumericWidthSection(selected = alphanumericWidth) { width ->
+                    scope.launch { repository.setHiraganaAlphanumericWidth(width) }
+                }
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -511,18 +521,42 @@ private fun InputMethodSection(
             style = MaterialTheme.typography.titleMedium,
         )
         Spacer(modifier = Modifier.height(8.dp))
-        InputMethodOption(
+        RadioOption(
             label = "2タッチ入力",
             value = CharacterInputMethod.TWOTOUCH,
             selected = selected,
             onSelected = onSelected,
         )
-        InputMethodOption(
+        RadioOption(
             label = "ケータイ打ち（トグル）",
             value = CharacterInputMethod.TOGGLE,
             selected = selected,
             onSelected = onSelected,
         )
+    }
+}
+
+@Composable
+private fun HiraganaAlphanumericWidthSection(
+    selected: HiraganaAlphanumericWidth,
+    onSelected: (HiraganaAlphanumericWidth) -> Unit,
+) {
+    Column(modifier = Modifier.selectableGroup()) {
+        Text("拡張キーの英数字", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "ひらがなの2タッチ入力で使う英数字の文字幅を選びます。記号の幅は変わりません。",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        HiraganaAlphanumericWidth.entries.forEach { width ->
+            val label = when (width) {
+                HiraganaAlphanumericWidth.FULL_WIDTH -> "全角（ＡＢＣ１２３）"
+                HiraganaAlphanumericWidth.HALF_WIDTH -> "半角（ABC123）"
+                HiraganaAlphanumericWidth.HALF_WIDTH_DIGITS_ONLY -> "数字のみ半角（ＡＢＣ123）"
+            }
+            RadioOption(label, width, selected, onSelected)
+        }
     }
 }
 
@@ -605,11 +639,11 @@ private fun ToggleAutoCommitTimeoutSection(
 }
 
 @Composable
-private fun InputMethodOption(
+private fun <T> RadioOption(
     label: String,
-    value: CharacterInputMethod,
-    selected: CharacterInputMethod,
-    onSelected: (CharacterInputMethod) -> Unit,
+    value: T,
+    selected: T,
+    onSelected: (T) -> Unit,
 ) {
     Row(
         modifier = Modifier

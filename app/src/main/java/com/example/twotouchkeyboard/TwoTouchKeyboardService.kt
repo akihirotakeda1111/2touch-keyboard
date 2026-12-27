@@ -84,9 +84,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     private var inputStartPairOpen = false
     private var suppressEditorComposingSync = false
 
-    private var currentHiraganaMethod = CharacterInputMethod.TWOTOUCH
-    private var currentAlphabetMethod = CharacterInputMethod.TOGGLE
-    private var toggleAutoCommitTimeoutMs = SettingsRepository.DEFAULT_TOGGLE_AUTO_COMMIT_TIMEOUT_MS
+    private var currentSettings = SettingsSnapshot()
 
     override fun onCreate() {
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
@@ -124,19 +122,17 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         settingsCollectJob = lifecycleScope.launch {
             combine(
                 settingsRepository.hiraganaInputMode,
+                settingsRepository.hiraganaAlphanumericWidth,
                 settingsRepository.alphabetInputMode,
                 settingsRepository.toggleAutoCommitTimeoutMs,
                 settingsRepository.candidateUsageLearningEnabled,
-            ) { hiragana, alphabet, timeoutMs, usageLearningEnabled ->
-                SettingsSnapshot(hiragana, alphabet, timeoutMs, usageLearningEnabled)
+            ) { hiragana, width, alphabet, timeoutMs, usageLearningEnabled ->
+                SettingsSnapshot(hiragana, width, alphabet, timeoutMs, usageLearningEnabled)
             }.collect { snapshot ->
-                currentHiraganaMethod = snapshot.hiraganaMethod
-                currentAlphabetMethod = snapshot.alphabetMethod
-                toggleAutoCommitTimeoutMs = snapshot.toggleAutoCommitTimeoutMs
+                currentSettings = snapshot
                 candidateLearningCoordinator.learningEnabled = snapshot.candidateUsageLearningEnabled
                 if (::coordinator.isInitialized) {
-                    coordinator.setHiraganaInputMethod(snapshot.hiraganaMethod)
-                    coordinator.setAlphabetInputMethod(snapshot.alphabetMethod)
+                    applyInputSettings()
                     onKeyboardStateChanged(forceAllLabels = true)
                 }
             }
@@ -144,11 +140,18 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private data class SettingsSnapshot(
-        val hiraganaMethod: CharacterInputMethod,
-        val alphabetMethod: CharacterInputMethod,
-        val toggleAutoCommitTimeoutMs: Int,
-        val candidateUsageLearningEnabled: Boolean,
+        val hiraganaMethod: CharacterInputMethod = CharacterInputMethod.TWOTOUCH,
+        val hiraganaAlphanumericWidth: HiraganaAlphanumericWidth = HiraganaAlphanumericWidth.FULL_WIDTH,
+        val alphabetMethod: CharacterInputMethod = CharacterInputMethod.TOGGLE,
+        val toggleAutoCommitTimeoutMs: Int = SettingsRepository.DEFAULT_TOGGLE_AUTO_COMMIT_TIMEOUT_MS,
+        val candidateUsageLearningEnabled: Boolean = SettingsRepository.DEFAULT_CANDIDATE_USAGE_LEARNING_ENABLED,
     )
+
+    private fun applyInputSettings() {
+        coordinator.hiraganaAlphanumericWidth = currentSettings.hiraganaAlphanumericWidth
+        coordinator.setHiraganaInputMethod(currentSettings.hiraganaMethod)
+        coordinator.setAlphabetInputMethod(currentSettings.alphabetMethod)
+    }
 
     override fun onCreateInputView(): View {
         stopKeyRepeat()
@@ -182,8 +185,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         val createdCoordinator = !::coordinator.isInitialized
         if (createdCoordinator) {
             coordinator = createCoordinator()
-            coordinator.setHiraganaInputMethod(currentHiraganaMethod)
-            coordinator.setAlphabetInputMethod(currentAlphabetMethod)
+            applyInputSettings()
         }
 
         keyButtons.clear()
@@ -240,9 +242,10 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
                 override fun scheduleToggleAutoCommit(onTimeout: () -> Unit) {
                     toggleAutoCommitJob?.cancel()
-                    if (toggleAutoCommitTimeoutMs <= 0) return
+                    val timeoutMs = currentSettings.toggleAutoCommitTimeoutMs
+                    if (timeoutMs <= 0) return
                     toggleAutoCommitJob = conversionScope.launch {
-                        delay(toggleAutoCommitTimeoutMs.toLong())
+                        delay(timeoutMs.toLong())
                         onTimeout()
                     }
                 }
@@ -666,7 +669,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     // トグルの選択中文字はプレビューの読みの一部。2タッチの1打目はまだ読みになっていない。
     private fun waitingForSecondTouch(): Boolean =
-        currentHiraganaMethod == CharacterInputMethod.TWOTOUCH && coordinator.isMidCharacterInput()
+        currentSettings.hiraganaMethod == CharacterInputMethod.TWOTOUCH && coordinator.isMidCharacterInput()
 
     private fun dismissCompletion() {
         conversionSession.dismissCompletion()
