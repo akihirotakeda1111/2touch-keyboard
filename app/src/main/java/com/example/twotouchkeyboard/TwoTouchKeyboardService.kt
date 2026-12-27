@@ -65,8 +65,8 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     private val conversionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var conversionJob: Job? = null
     private var toggleAutoCommitJob: Job? = null
-    private var keyRepeatJob: Job? = null
-    private var repeatingKey: KeyboardKey? = null
+    private var heldKeyJob: Job? = null
+    private var heldKey: KeyboardKey? = null
     private var settingsCollectJob: Job? = null
 
     private val conversionSession = ConversionSession()
@@ -155,7 +155,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onCreateInputView(): View {
-        stopKeyRepeat()
+        releaseHeldKey()
         completionPopup?.dismiss()
         val keyboardView = layoutInflater.inflate(R.layout.keyboard_view, null)
         keyboardRootView = keyboardView
@@ -319,7 +319,11 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         keyButtons[key] = button
         button.setOnClickListener { dispatchKey(key) }
         val touchListener = when (key) {
-            KeyboardKey.Delete, KeyboardKey.CursorLeft, KeyboardKey.CursorRight -> repeatKeyTouchListener(key)
+            KeyboardKey.Space -> {
+                button.setOnLongClickListener { showCharacterTypes() }
+                heldKeyTouchListener(key)
+            }
+            KeyboardKey.Delete, KeyboardKey.CursorLeft, KeyboardKey.CursorRight -> heldKeyTouchListener(key)
             else -> bindKeyTouchListener { dispatchKey(key) }
         }
         button.setOnTouchListener(touchListener)
@@ -342,23 +346,36 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         }
     }
 
-    private fun repeatKeyTouchListener(key: KeyboardKey): View.OnTouchListener {
+    private fun heldKeyTouchListener(key: KeyboardKey): View.OnTouchListener {
         return View.OnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                    stopKeyRepeat()
+                    releaseHeldKey()
                     view.isPressed = true
-                    repeatingKey = key
-                    startKeyRepeat(key)
+                    heldKey = key
+                    when {
+                        key != KeyboardKey.Space -> startKeyRepeat(key)
+                        // 未確定文字があるときだけ短押しを指を離すまで待つ。
+                        canShowCharacterTypes() -> heldKeyJob = conversionScope.launch {
+                            delay(LONG_PRESS_DELAY_MS)
+                            view.performLongClick()
+                        }
+                        else -> dispatchKey(key)
+                    }
                 }
                 MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP -> {
-                    if (repeatingKey == key && !hasRemainingPointerInsideView(view, event)) {
-                        stopKeyRepeat()
+                    if (heldKey == key && !hasRemainingPointerInsideView(view, event)) {
+                        releaseHeldKey()
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     // 別のキーを押したあと、先に押したキーを離しても新しい連続操作を止めない。
-                    if (repeatingKey == key) stopKeyRepeat()
+                    if (heldKey == key) {
+                        val shortPress = key == KeyboardKey.Space && heldKeyJob?.isActive == true &&
+                            event.actionMasked == MotionEvent.ACTION_UP
+                        releaseHeldKey()
+                        if (shortPress) view.performClick()
+                    }
                 }
             }
             true
@@ -382,11 +399,13 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun startKeyRepeat(key: KeyboardKey) {
+        val dismissingTypes = key == KeyboardKey.Delete && conversionSession.isCharacterTypeConversion
         dispatchKey(key)
-        keyRepeatJob = conversionScope.launch {
-            delay(KEY_REPEAT_INITIAL_DELAY_MS)
+        if (dismissingTypes) return
+        heldKeyJob = conversionScope.launch {
+            delay(LONG_PRESS_DELAY_MS)
             var intervalMs = if (key == KeyboardKey.Delete) DELETE_REPEAT_INTERVAL_MS else CURSOR_REPEAT_INTERVAL_MS
-            while (repeatingKey == key) {
+            while (heldKey == key) {
                 dispatchKey(key)
                 delay(intervalMs)
                 if (key == KeyboardKey.Delete) {
@@ -398,15 +417,15 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         }
     }
 
-    private fun stopKeyRepeat() {
-        keyRepeatJob?.cancel()
-        keyRepeatJob = null
-        repeatingKey?.let { keyButtons[it]?.isPressed = false }
-        repeatingKey = null
+    private fun releaseHeldKey() {
+        heldKeyJob?.cancel()
+        heldKeyJob = null
+        heldKey?.let { keyButtons[it]?.isPressed = false }
+        heldKey = null
     }
 
     private fun dispatchKey(key: KeyboardKey) {
-        if (repeatingKey != null && repeatingKey != key) stopKeyRepeat()
+        if (heldKey != null && heldKey != key) releaseHeldKey()
         coordinator.bindInputConnection(currentInputConnection)
 
         if (key == KeyboardKey.TextModifier && commitUndoSession.isAvailable) {
@@ -415,6 +434,12 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         }
         finishCommitUndo()
         dismissNextInputSuggestionForKey(key)
+
+        if (conversionSession.isCharacterTypeConversion &&
+            key != KeyboardKey.Space && key != KeyboardKey.Enter && key != KeyboardKey.Delete
+        ) {
+            leaveConversionMode()
+        }
 
         if (key == KeyboardKey.Hash) {
             openSymbolKeyboard()
@@ -561,12 +586,21 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private fun handleDeleteKey() {
         if (conversionSession.isActive) {
-            conversionSession.deactivate()
-            pendingConversionActivation = false
-            refreshConversionUi()
+            leaveConversionMode()
             return
         }
         coordinator.onDelete()
+    }
+
+    private fun leaveConversionMode() {
+        if (conversionSession.isCharacterTypeConversion) {
+            candidateBarController.invalidateSelection()
+            // 新しい読みの検索中に解除しても、前の読みの候補を再び選択可能にしない。
+            if (conversionJob?.isActive == true) conversionSession.setCandidates(emptyList())
+        }
+        conversionSession.deactivate()
+        pendingConversionActivation = false
+        refreshConversionUi()
     }
 
     private fun handleCursorKey(direction: Int) {
@@ -593,6 +627,24 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private fun shouldShowConversionKey(): Boolean {
         return canStartPredictionConversion() && conversionSession.getCandidates().isNotEmpty()
+    }
+
+    private fun canShowCharacterTypes(): Boolean {
+        val composing = coordinator.getComposingText()
+        return coordinator.isConversionEnabled() && isPredictionConversionMode() &&
+            composing.isNotEmpty() && !waitingForSecondTouch() && !symbolKeyboardVisible &&
+            !conversionSession.isPartialConversion(composing.length)
+    }
+
+    private fun showCharacterTypes(): Boolean {
+        if (!canShowCharacterTypes()) return false
+        // ケータイ打ちの選択中の末尾も含め、自動確定で再入力されないようにする。
+        if (coordinator.isMidCharacterInput()) coordinator.confirmAllPendingInput()
+        if (!conversionSession.activateCharacterTypes(coordinator.getComposingText())) return false
+        pendingConversionActivation = false
+        candidateBarController.invalidateSelection()
+        refreshConversionUi()
+        return true
     }
 
     private fun enterConversionMode() {
@@ -674,8 +726,14 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     // トグルの選択中文字はプレビューの読みの一部。2タッチの1打目はまだ読みになっていない。
-    private fun waitingForSecondTouch(): Boolean =
-        currentSettings.hiraganaMethod == CharacterInputMethod.TWOTOUCH && coordinator.isMidCharacterInput()
+    private fun waitingForSecondTouch(): Boolean {
+        val method = when (coordinator.getInputMode()) {
+            InputMode.HIRAGANA -> currentSettings.hiraganaMethod
+            InputMode.ALPHABET -> currentSettings.alphabetMethod
+            InputMode.NUMBER -> return false
+        }
+        return method == CharacterInputMethod.TWOTOUCH && coordinator.isMidCharacterInput()
+    }
 
     private fun dismissCompletion() {
         conversionSession.dismissCompletion()
@@ -689,7 +747,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun onCandidateBarAction(action: CandidateBarAction) {
-        stopKeyRepeat()
+        releaseHeldKey()
         finishCommitUndo()
         when (action) {
             CandidateBarAction.OPEN_SETTINGS -> {
@@ -890,7 +948,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     private var pendingNextInputRequestToken: Any? = null
 
     private fun applyNextInputSuggestion(candidate: String) {
-        stopKeyRepeat()
+        releaseHeldKey()
         finishCommitUndo()
         val inputConnection = currentInputConnection ?: return
         inputConnection.commitText(candidate, 1)
@@ -907,10 +965,11 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun applyPartialConversion(candidate: String, allowUndo: Boolean = true) {
-        stopKeyRepeat()
+        releaseHeldKey()
         val composing = coordinator.getComposingText()
         if (composing.isEmpty()) return
 
+        val characterType = conversionSession.isCharacterTypeConversion
         val inputConnection = currentInputConnection ?: return
         val suffix = conversionSession.getRemainingSuffix(composing)
 
@@ -934,9 +993,9 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             if (allowUndo && suffix.isEmpty() && usage.mode == InputMode.HIRAGANA) {
                 commitUndoSession.remember(
                     usage, inputConnection, inputSessionId,
-                    learningEnabled = candidateLearningCoordinator.learningEnabled,
+                    learningEnabled = !characterType && candidateLearningCoordinator.learningEnabled,
                 )
-            } else {
+            } else if (!characterType) {
                 candidateLearningCoordinator.recordCommit(usage)
             }
         }
@@ -955,7 +1014,10 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         conversionSession.deactivate()
         lastComposingTextForConversion = suffix
 
-        if (suffix.isNotEmpty()) {
+        if (characterType) {
+            // Mozc の次入力予測は候補を確定するため、文字種変換の結果は渡さない。
+            resetConversionState()
+        } else if (suffix.isNotEmpty()) {
             candidateBarController.invalidateSelection()
             conversionSession.resetConversionEnd(suffix.length)
             requestConversion(suffix, activateOnResult = true)
@@ -1169,7 +1231,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     private fun releasePressedKeys() {
-        stopKeyRepeat()
+        releaseHeldKey()
         keyButtons.values.forEach { button -> button.isPressed = false }
         if (!::keyboardRootView.isInitialized) return
         SymbolPanel.keys.forEach { key ->
@@ -1272,7 +1334,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
-        stopKeyRepeat()
+        releaseHeldKey()
         completionPopup?.dismiss()
         super.onStartInput(attribute, restarting)
         inputStartPairOpen = false
@@ -1308,7 +1370,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
-        stopKeyRepeat()
+        releaseHeldKey()
         super.onStartInputView(info, restarting)
         beginInputStart(restarting)
         try {
@@ -1326,7 +1388,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     override fun onFinishInput() {
         finishCommitUndo()
-        stopKeyRepeat()
+        releaseHeldKey()
         completionPopup?.dismiss()
         inputStartPairOpen = false
         if (!recreatingInputView) {
@@ -1362,7 +1424,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         finishCommitUndo()
         completionPopup?.dismiss()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
-        stopKeyRepeat()
+        releaseHeldKey()
         if (orientationHandoff.isPending && ::coordinator.isInitialized) {
             clearOrientationRestore()
             withoutEditorComposingSync {
@@ -1382,7 +1444,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     companion object {
         private const val INDEX_MAIN_KEYBOARD = 0
         private const val INDEX_SYMBOL_KEYBOARD = 1
-        private const val KEY_REPEAT_INITIAL_DELAY_MS = 400L
+        private const val LONG_PRESS_DELAY_MS = 400L
         private const val CURSOR_REPEAT_INTERVAL_MS = 80L
         private const val DELETE_REPEAT_INTERVAL_MS = 50L
         private const val DELETE_REPEAT_MIN_INTERVAL_MS = 20L

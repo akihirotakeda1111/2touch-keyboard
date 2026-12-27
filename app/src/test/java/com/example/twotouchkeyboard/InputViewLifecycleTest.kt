@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
+import com.example.twotouchkeyboard.candidate.EnglishCandidateUsageStore
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -383,6 +384,162 @@ class InputViewLifecycleTest {
         }
     }
 
+    @Test
+    fun conversionHold_switchesAt400msWithoutCyclingAndSupportsUndo() {
+        startConversion()
+        val original = candidate("愛")
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        advance(399)
+        assertTrue(candidates().none { it.isSelected })
+        advance(1)
+        assertEquals(listOf("あい", "アイ", "ｱｲ"), candidates().map { it.text.toString() })
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertTrue(candidates().first().isSelected)
+        original.performClick()
+        assertEquals("あいあいうえお", editor.text.toString())
+        candidate("ｱｲ").performClick()
+        assertEquals("あいｱｲうえお", editor.text.toString())
+        assertModifier("取消")
+        press(R.id.key_text_modifier)
+        assertEquals("あいあいうえお", editor.text.toString())
+        assertEquals(2, BaseInputConnection.getComposingSpanStart(editor.text))
+        candidate("愛")
+    }
+
+    @Test
+    fun conversionTapOrCancel_doesNotTriggerLongPress() {
+        startConversion()
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        touch(R.id.key_space, MotionEvent.ACTION_CANCEL)
+        advance(500)
+        assertTrue(candidates().none { it.isSelected })
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        touch(R.id.key_space, MotionEvent.ACTION_MOVE, x = -1f)
+        advance(500)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertTrue(candidates().none { it.isSelected })
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        advance(399)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        advance(500)
+        assertTrue(candidates().first().isSelected)
+        assertTrue(candidates().any { it.text.toString() == "愛" })
+        press(R.id.key_space)
+        press(R.id.key_enter)
+        assertEquals("あい愛うえお", editor.text.toString())
+    }
+
+    @Test
+    fun deletingCharacterTypes_restoresOriginalCandidatesWithoutDeletingText() {
+        startConversion()
+        val normal = candidates().map { it.text.toString() }
+        holdConversionKey()
+        val old = candidate("アイ")
+        touch(R.id.key_delete, MotionEvent.ACTION_DOWN)
+        advance(600)
+        touch(R.id.key_delete, MotionEvent.ACTION_UP)
+        old.performClick()
+        assertEquals(normal, candidates().map { it.text.toString() })
+        assertTrue(candidates().none { it.isSelected })
+        assertEquals("あいあいうえお", editor.text.toString())
+        press(R.id.key_delete)
+        assertEquals("あいあうえお", editor.text.toString())
+    }
+
+    @Test
+    fun toggleAndDigitWithoutPredictions_convertsViaSpaceAndDoesNotLearn() {
+        startWithKeyboard()
+        val context = service.applicationContext
+        val before = EnglishCandidateUsageStore(context).getCount("a0", "ａ０")
+        press(R.id.key_star)
+        press(R.id.key_1)
+        press(R.id.key_0)
+        assertEquals("あいa0うえお", editor.text.toString())
+        holdConversionKey()
+        assertEquals(listOf("a0", "ａ０", "A0"), candidates().map { it.text.toString() })
+        press(R.id.key_space)
+        press(R.id.key_enter)
+        assertEquals("あいａ０うえお", editor.text.toString())
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(editor.text))
+        assertModifier("A/a")
+        assertEquals(before, EnglishCandidateUsageStore(context).getCount("a0", "ａ０"))
+    }
+
+    @Test
+    fun conversionHold_excludesPartialConversionAndIncompleteTwoTouchInput() {
+        startConversion()
+        val space = keyboard.findViewById<View>(R.id.key_space)
+        press(R.id.key_2)
+        assertFalse(space.performLongClick())
+        press(R.id.key_delete)
+        press(R.id.key_cursor_left)
+        candidate("亜")
+        assertFalse(space.performLongClick())
+        candidate("亜").performClick()
+        assertEquals("あい亜いうえお", editor.text.toString())
+    }
+
+    @Test
+    fun conversionHold_doesNotDelayOrRepeatPlainSpacesInNumberMode() {
+        startWithKeyboard()
+        press(R.id.key_star)
+        press(R.id.key_star)
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        assertEquals("あい うえお", editor.text.toString())
+        advance(500)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertEquals("あい うえお", editor.text.toString())
+        assertFalse(keyboard.findViewById<View>(R.id.key_space).performLongClick())
+    }
+
+    @Test
+    fun conversionHold_isUnavailableInPasswordFields() {
+        editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        startInput(2)
+        press(R.id.key_1)
+        assertFalse(keyboard.findViewById<View>(R.id.key_space).performLongClick())
+        assertTrue(candidates().isEmpty())
+    }
+
+    @Test
+    fun pressingAnotherKeyOrHidingTheKeyboard_cancelsPendingConversionHold() {
+        startConversion()
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        press(R.id.key_2)
+        advance(500)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertFalse(candidates().any { it.text.toString() == "アイ" })
+        press(R.id.key_1)
+        assertEquals("あいあいかうえお", editor.text.toString())
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        service.onFinishInputView(false)
+        advance(500)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+        assertTrue(candidates().isEmpty())
+        assertEquals("あいあいかうえお", editor.text.toString())
+    }
+
+    @Test
+    fun immediatelyExitingCharacterTypes_doesNotReviveCandidatesForThePreviousReading() {
+        startConversion()
+        typeKa()
+        assertTrue(keyboard.findViewById<View>(R.id.key_space).performLongClick())
+        assertTrue(candidates().any { it.text.toString() == "アイカ" })
+        press(R.id.key_delete)
+        assertFalse(candidates().any { it.text.toString() == "愛" })
+        candidate("あいか")
+        assertEquals("あいあいかうえお", editor.text.toString())
+    }
+
+    private fun candidates(): List<TextView> = keyboard.findViewById<ViewGroup>(R.id.candidate_container)
+        .children.filterIsInstance<TextView>().filter { it.id == R.id.candidate_text }.toList()
+
+    private fun holdConversionKey() {
+        touch(R.id.key_space, MotionEvent.ACTION_DOWN)
+        advance(400)
+        touch(R.id.key_space, MotionEvent.ACTION_UP)
+    }
+
     private fun startWithKeyboard() {
         startInput(2)
         editor.rootView.findViewById<ViewGroup>(android.R.id.content).addView(keyboard)
@@ -397,10 +554,7 @@ class InputViewLifecycleTest {
     }
 
     private fun candidate(text: String): TextView {
-        val bar = keyboard.findViewById<ViewGroup>(R.id.candidate_container)
-        fun find() = bar.children.filterIsInstance<TextView>().firstOrNull {
-            it.id == R.id.candidate_text && it.text.toString() == text
-        }
+        fun find() = candidates().firstOrNull { it.text.toString() == text }
         awaitKeyboard(text) { find() != null }
         return checkNotNull(find())
     }

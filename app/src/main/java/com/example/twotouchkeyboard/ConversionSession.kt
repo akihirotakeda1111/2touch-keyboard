@@ -10,6 +10,7 @@ package com.example.twotouchkeyboard
 class ConversionSession {
 
     private var candidates: List<String> = emptyList()
+    private var characterTypeCandidates: List<String>? = null
     private var selectedIndex: Int = 0
     private var active: Boolean = false
     private var conversionEnd: Int = 0
@@ -17,13 +18,16 @@ class ConversionSession {
         private set
 
     val isActive: Boolean
-        get() = active && candidates.isNotEmpty()
+        get() = active && getCandidates().isNotEmpty()
 
-    fun getCandidates(): List<String> = candidates
+    val isCharacterTypeConversion: Boolean
+        get() = characterTypeCandidates != null
+
+    fun getCandidates(): List<String> = characterTypeCandidates ?: candidates
 
     fun getSelectedIndex(): Int = selectedIndex
 
-    fun getSelectedCandidate(): String? = candidates.getOrNull(selectedIndex)
+    fun getSelectedCandidate(): String? = getCandidates().getOrNull(selectedIndex)
 
     fun getConversionEnd(): Int = conversionEnd
 
@@ -46,6 +50,8 @@ class ConversionSession {
     fun setCandidates(newCandidates: List<String>, completion: String? = null) {
         candidates = newCandidates
         this.completion = completion
+        // 長押し後に届いた通常候補は、文字種変換を解除したときに表示する。
+        if (isCharacterTypeConversion) return
         if (selectedIndex >= candidates.size) {
             selectedIndex = 0
         }
@@ -59,22 +65,31 @@ class ConversionSession {
     }
 
     fun activate(composingLength: Int) {
-        if (candidates.isNotEmpty()) {
+        if (getCandidates().isNotEmpty()) {
             active = true
             selectedIndex = 0
             conversionEnd = composingLength.coerceAtLeast(1)
         }
     }
 
+    fun activateCharacterTypes(composing: String): Boolean {
+        val variants = CharacterTypeConversion.candidatesFor(composing)
+        if (variants.size < 2) return false
+        characterTypeCandidates = variants
+        activate(composing.length)
+        return true
+    }
+
     fun deactivate() {
+        characterTypeCandidates = null
+        selectedIndex = 0
         active = false
     }
 
     fun clear() {
         candidates = emptyList()
         completion = null
-        selectedIndex = 0
-        active = false
+        deactivate()
         conversionEnd = 0
     }
 
@@ -92,7 +107,8 @@ class ConversionSession {
     }
 
     fun selectNextCandidate() {
-        if (candidates.isEmpty()) return
-        selectedIndex = (selectedIndex + 1) % candidates.size
+        val size = getCandidates().size
+        if (size == 0) return
+        selectedIndex = (selectedIndex + 1) % size
     }
 }
