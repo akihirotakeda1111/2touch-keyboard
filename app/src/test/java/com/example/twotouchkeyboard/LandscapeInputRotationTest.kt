@@ -81,6 +81,33 @@ class LandscapeInputRotationTest {
     }
 
     @Test
+    fun numberMode_hyphenLabelMatchesCommittedCharacter() {
+        val field = attachField(service, "")
+        press(R.id.key_star)
+        press(R.id.key_star)
+        idle()
+        assertEquals("-", label(R.id.key_text_modifier))
+        press(R.id.key_text_modifier)
+        assertEquals("-", field.editable.toString())
+    }
+
+    @Test
+    fun pin_startsInNumberModeAndCommitsDigitsDirectly() {
+        val field = attachField(service, "")
+        val info = editorInfo().apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        service.onStartInput(info, false)
+        service.onStartInputView(info, false)
+        idle()
+        assertEquals("1→あ", label(R.id.key_star))
+        press(R.id.key_1)
+        press(R.id.key_0)
+        assertEquals("10", field.editable.toString())
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(field.editable!!))
+    }
+
+    @Test
     fun rotation_keepsTwoTouchFirstStrokeWaiting() {
         assertTrue(keyboard.findViewById<DigitKeyButton>(R.id.key_1).showNumber)
         press(R.id.key_1)

@@ -10,7 +10,7 @@ object KanaModifier {
         'さ' to 'ざ', 'し' to 'じ', 'す' to 'ず', 'せ' to 'ぜ', 'そ' to 'ぞ',
         'た' to 'だ', 'ち' to 'ぢ', 'つ' to 'づ', 'て' to 'で', 'と' to 'ど',
         'は' to 'ば', 'ひ' to 'び', 'ふ' to 'ぶ', 'へ' to 'べ', 'ほ' to 'ぼ',
-        'ウ' to 'ヴ',
+        'う' to 'ゔ', 'ウ' to 'ヴ',
     )
 
     private val HANDAKUTEN_MAP: Map<Char, Char> = mapOf(

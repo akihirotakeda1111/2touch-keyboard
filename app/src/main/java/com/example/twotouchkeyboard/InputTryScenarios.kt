@@ -40,6 +40,14 @@ object InputTryScenarios {
             visualTransformation = PasswordVisualTransformation(),
         ),
         Scenario(
+            title = "数字パスワード（PIN）",
+            description = "数字モードで開始します。変換は無効ですが、モード切替は可能です。",
+            hint = "テスト用の数字",
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            visualTransformation = PasswordVisualTransformation(),
+        ),
+        Scenario(
             title = "数値",
             description = "初期モードは数字です。変換とモード切替が有効です。",
             hint = "例: 12345",

@@ -57,7 +57,7 @@ class InputFieldProfileResolverTest {
             ),
         )
 
-        assertEquals(InputMode.ALPHABET, profile.preferredMode)
+        assertEquals(InputMode.NUMBER, profile.preferredMode)
         assertFalse(profile.conversionEnabled)
         assertTrue(profile.passthroughEnabled)
         assertTrue(profile.modeSwitchEnabled)

@@ -138,6 +138,7 @@ class BaseInputProcessorEnterTest {
 
         override fun getComposingPreview(): String = preview
 
+        override fun isPassthroughEnabled(): Boolean = false
         override fun deleteLastConfirmedCharacter() = Unit
 
         override fun replaceLastConfirmedCharacter(newChar: Char) = Unit

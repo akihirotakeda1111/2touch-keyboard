@@ -28,6 +28,7 @@ interface InputProcessorHost {
     fun onProcessorStateChanged()
     fun getConfirmedBuffer(): String
     fun getComposingPreview(): String
+    fun isPassthroughEnabled(): Boolean
     fun deleteLastConfirmedCharacter()
     fun replaceLastConfirmedCharacter(newChar: Char)
     fun commitComposingText(ic: InputConnection)
