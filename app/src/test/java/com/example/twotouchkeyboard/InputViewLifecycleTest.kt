@@ -7,11 +7,14 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.widget.EditText
+import android.widget.TextView
+import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -241,6 +244,184 @@ class InputViewLifecycleTest {
         keyboard.findViewById<View>(R.id.key_delete).performClick()
 
         assertEquals("あいうえお", editor.text.toString())
+    }
+
+    @Test
+    fun undo_restoresOnlyTheReadingAndAllowsAnotherConversion() {
+        startConversion()
+        candidate("愛").performClick()
+        service.onUpdateSelection(4, 4, 3, 3, -1, -1)
+        val oldSuggestion = candidate("を")
+        assertEquals("あい愛うえお", editor.text.toString())
+        assertModifier("取消")
+
+        press(R.id.key_text_modifier)
+        oldSuggestion.performClick()
+        assertEquals("あいあいうえお", editor.text.toString())
+        assertEquals(2, BaseInputConnection.getComposingSpanStart(editor.text))
+        assertEquals(4, BaseInputConnection.getComposingSpanEnd(editor.text))
+        assertModifier("小゛゜")
+        candidate("藍").performClick()
+        assertEquals("あい藍うえお", editor.text.toString())
+        assertModifier("取消")
+        candidate("を").performClick()
+        assertEquals("あい藍をうえお", editor.text.toString())
+        assertModifier("小゛゜")
+    }
+
+    @Test
+    fun undo_afterConversionEnterRestoresAnEditableReadingBeforeSuggestionsArrive() {
+        startConversion()
+        press(R.id.key_space)
+        press(R.id.key_space)
+        press(R.id.key_enter)
+        assertEquals("あい愛うえお", editor.text.toString())
+        press(R.id.key_text_modifier)
+        press(R.id.key_delete)
+        assertEquals("あいあうえお", editor.text.toString())
+        press(R.id.key_text_modifier)
+        assertEquals("あいぁうえお", editor.text.toString())
+        candidate("ぁ")
+        assertModifier("小゛゜")
+    }
+
+    @Test
+    fun firstStroke_endsUndoAndKeepsTheNewInput() {
+        startConversion()
+        candidate("愛").performClick()
+        press(R.id.key_2)
+        assertModifier("小゛゜")
+        press(R.id.key_1)
+        press(R.id.key_text_modifier)
+        assertEquals("あい愛がうえお", editor.text.toString())
+    }
+
+    @Test
+    fun movingSelectionOrHidingKeyboardEndsUndo() {
+        startConversion()
+        candidate("愛").performClick()
+        assertModifier("取消")
+        select(1, 3)
+        select(3, 3)
+        assertModifier("小゛゜")
+        press(R.id.key_text_modifier)
+        assertEquals("あい愛うえお", editor.text.toString())
+
+        typeKa()
+        candidate("可").performClick()
+        assertModifier("取消")
+        service.onFinishInputView(false)
+        assertModifier("小゛゜")
+        assertEquals("あい愛可うえお", editor.text.toString())
+    }
+
+    @Test
+    fun partialConversionAndPlainEnter_doNotOfferUndo() {
+        startConversion()
+        press(R.id.key_cursor_left)
+        candidate("亜").performClick()
+        assertEquals("あい亜いうえお", editor.text.toString())
+        assertEquals(3, BaseInputConnection.getComposingSpanStart(editor.text))
+        assertModifier("小゛゜")
+        candidate("以")
+        press(R.id.key_delete) // 変換を解除
+        press(R.id.key_enter) // 読みのまま確定
+        assertEquals("あい亜いうえお", editor.text.toString())
+        assertModifier("小゛゜")
+    }
+
+    @Test
+    fun deleteAfterCommit_stillDeletesInsteadOfRestoringReading() {
+        startConversion()
+        candidate("愛").performClick()
+        press(R.id.key_delete)
+        assertEquals("あいうえお", editor.text.toString())
+        assertModifier("小゛゜")
+    }
+
+    @Test
+    fun editorStartingAnotherComposition_cancelsUndoEvenAtTheSamePosition() {
+        startConversion()
+        candidate("愛").performClick()
+        assertModifier("取消")
+        service.currentInputConnection!!.setComposingRegion(0, 2)
+        service.onUpdateSelection(3, 3, 3, 3, 0, 2)
+        assertModifier("小゛゜")
+        assertEquals("あい愛うえお", editor.text.toString())
+    }
+
+    @Test
+    fun undo_beforeToggleTimeout_doesNotRepeatThePendingCharacter() {
+        startWithKeyboard()
+        press(R.id.key_2)
+        advance(16)
+        val key = keyboard.findViewById<TextView>(R.id.key_2)
+        assertEquals("き", key.text.toString())
+
+        val repository = SettingsRepository(ApplicationProvider.getApplicationContext())
+        runBlocking {
+            repository.setToggleAutoCommitTimeoutMs(1_000)
+            repository.setHiraganaInputMode(CharacterInputMethod.TOGGLE)
+        }
+        try {
+            // 入力方式が反映されると2打目待ちが解除される。
+            awaitKeyboard("か") { key.text.toString() == "か" }
+            press(R.id.key_2)
+            candidate("可").performClick()
+            assertModifier("取消")
+            press(R.id.key_text_modifier)
+            advance(1_100)
+            assertEquals("あいかうえお", editor.text.toString())
+            assertModifier("小゛゜")
+            press(R.id.key_text_modifier)
+            assertEquals("あいがうえお", editor.text.toString())
+        } finally {
+            runBlocking {
+                repository.setHiraganaInputMode(CharacterInputMethod.TWOTOUCH)
+                repository.setToggleAutoCommitTimeoutMs(0)
+            }
+        }
+    }
+
+    private fun startWithKeyboard() {
+        startInput(2)
+        editor.rootView.findViewById<ViewGroup>(android.R.id.content).addView(keyboard)
+        assertModifier("小゛゜")
+    }
+
+    private fun startConversion() {
+        startWithKeyboard()
+        repeat(3) { press(R.id.key_1) }
+        press(R.id.key_2) // あい
+        candidate("愛")
+    }
+
+    private fun candidate(text: String): TextView {
+        val bar = keyboard.findViewById<ViewGroup>(R.id.candidate_container)
+        fun find() = bar.children.filterIsInstance<TextView>().firstOrNull {
+            it.id == R.id.candidate_text && it.text.toString() == text
+        }
+        awaitKeyboard(text) { find() != null }
+        return checkNotNull(find())
+    }
+
+    private fun awaitKeyboard(expected: String, ready: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < deadline) {
+            advance(16)
+            if (ready()) return
+            Thread.sleep(10)
+        }
+        error("キーボードに表示されませんでした: $expected")
+    }
+
+    private fun press(id: Int) {
+        keyboard.findViewById<View>(id).performClick()
+    }
+
+    private fun assertModifier(label: String) {
+        advance(16)
+        assertEquals(label, keyboard.findViewById<TextView>(R.id.key_text_modifier).text.toString())
     }
 
     private fun startInput(start: Int, end: Int = start): EditorInfo {

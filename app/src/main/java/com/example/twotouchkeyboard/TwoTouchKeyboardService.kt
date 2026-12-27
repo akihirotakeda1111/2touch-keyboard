@@ -70,6 +70,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     private var settingsCollectJob: Job? = null
 
     private val conversionSession = ConversionSession()
+    private val commitUndoSession = CommitUndoSession { candidateLearningCoordinator.recordCommit(it) }
     private val nextInputSuggestionSession = NextInputSuggestionSession()
     private var pendingNextInputSuggestion = false
     private var pendingConversionActivation = false
@@ -408,6 +409,11 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         if (repeatingKey != null && repeatingKey != key) stopKeyRepeat()
         coordinator.bindInputConnection(currentInputConnection)
 
+        if (key == KeyboardKey.TextModifier && commitUndoSession.isAvailable) {
+            undoLastConversion()
+            return
+        }
+        finishCommitUndo()
         dismissNextInputSuggestionForKey(key)
 
         if (key == KeyboardKey.Hash) {
@@ -678,11 +684,13 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private fun applyCompletion(candidate: String) {
         if (candidate != currentCompletion() || currentInputConnection == null) return
-        applyPartialConversionFromUi(candidate)
+        conversionSession.activate(coordinator.getComposingText().length)
+        applyPartialConversion(candidate, allowUndo = false)
     }
 
     private fun onCandidateBarAction(action: CandidateBarAction) {
         stopKeyRepeat()
+        finishCommitUndo()
         when (action) {
             CandidateBarAction.OPEN_SETTINGS -> {
                 requestHideSelf(0)
@@ -883,6 +891,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private fun applyNextInputSuggestion(candidate: String) {
         stopKeyRepeat()
+        finishCommitUndo()
         val inputConnection = currentInputConnection ?: return
         inputConnection.commitText(candidate, 1)
         clearNextInputSuggestion()
@@ -897,24 +906,40 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         applyPartialConversion(candidate)
     }
 
-    private fun applyPartialConversion(candidate: String) {
+    private fun applyPartialConversion(candidate: String, allowUndo: Boolean = true) {
         stopKeyRepeat()
         val composing = coordinator.getComposingText()
         if (composing.isEmpty()) return
-
-        recordCandidateUsage(candidate, composing)
 
         val inputConnection = currentInputConnection ?: return
         val suffix = conversionSession.getRemainingSuffix(composing)
 
         inputConnection.beginBatchEdit()
-        inputConnection.commitText(candidate, 1)
-        if (suffix.isNotEmpty()) {
-            inputConnection.setComposingText(suffix, 1)
-        } else {
-            inputConnection.finishComposingText()
+        try {
+            if (!inputConnection.commitText(candidate, 1)) return
+            if (suffix.isNotEmpty()) {
+                inputConnection.setComposingText(suffix, 1)
+            } else {
+                inputConnection.finishComposingText()
+            }
+        } finally {
+            inputConnection.endBatchEdit()
         }
-        inputConnection.endBatchEdit()
+        if (coordinator.isConversionEnabled()) {
+            val usage = CandidateUsageContext(
+                mode = coordinator.getInputMode(),
+                contextKey = conversionSession.getConversionTarget(composing),
+                candidate = candidate,
+            )
+            if (allowUndo && suffix.isEmpty() && usage.mode == InputMode.HIRAGANA) {
+                commitUndoSession.remember(
+                    usage, inputConnection, inputSessionId,
+                    learningEnabled = candidateLearningCoordinator.learningEnabled,
+                )
+            } else {
+                candidateLearningCoordinator.recordCommit(usage)
+            }
+        }
 
         suppressConversionReset = true
         // トグルの自動確定前に選んだ場合も、クリア後に末尾の1文字を再入力しない。
@@ -941,16 +966,21 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         suppressConversionReset = false
     }
 
-    private fun recordCandidateUsage(candidate: String, composing: String) {
-        if (!coordinator.isConversionEnabled()) return
+    private fun finishCommitUndo() {
+        if (!commitUndoSession.isAvailable) return
+        commitUndoSession.finish()
+        scheduleKeyLabelUpdate()
+    }
 
-        candidateLearningCoordinator.recordCommit(
-            CandidateUsageContext(
-                mode = coordinator.getInputMode(),
-                contextKey = conversionSession.getConversionTarget(composing),
-                candidate = candidate,
-            ),
-        )
+    private fun undoLastConversion() {
+        val reading = commitUndoSession.undo(currentInputConnection, inputSessionId)
+        // 遅れて届く次入力候補と、確定済みの候補に対するタップを無効にする。
+        candidateBarController.invalidateSelection()
+        resetConversionState()
+        if (reading != null) {
+            // 入力欄には既に読みを反映したので、内部の未確定文字と候補だけを復元する。
+            withoutEditorComposingSync { coordinator.setComposingFromConversion(reading) }
+        }
     }
 
     private fun onKeyboardStateChanged(forceAllLabels: Boolean = false) {
@@ -1000,6 +1030,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
             return getString(R.string.key_symbols)
         }
         if (key == KeyboardKey.TextModifier) {
+            if (commitUndoSession.isAvailable) return getString(R.string.key_undo_conversion)
             return coordinator.getTextModifierLabel()
         }
         if (key == KeyboardKey.Star && coordinator.isModeSwitchEnabled()) {
@@ -1061,6 +1092,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
 
     private fun beginInputStart(restarting: Boolean) {
         if (inputStartPairOpen) return
+        finishCommitUndo()
         inputStartPairOpen = true
         if (!restarting) {
             inputSessionId += 1
@@ -1258,6 +1290,12 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // 確定直後のカーソル通知は維持し、入力先が別の未確定範囲を作った場合は解除する。
+        if (commitUndoSession.isAvailable &&
+            (candidatesStart >= 0 || candidatesEnd >= 0 || !commitUndoSession.matchesSelection(newSelStart, newSelEnd))
+        ) {
+            finishCommitUndo()
+        }
         updateEditorSelection(newSelStart, newSelEnd)
     }
 
@@ -1287,6 +1325,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onFinishInput() {
+        finishCommitUndo()
         stopKeyRepeat()
         completionPopup?.dismiss()
         inputStartPairOpen = false
@@ -1297,6 +1336,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        finishCommitUndo()
         completionPopup?.dismiss()
         releasePressedKeys()
         if (recreatingInputView || (!finishingInput && orientationHandoff.isPending)) {
@@ -1319,6 +1359,7 @@ class TwoTouchKeyboardService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onDestroy() {
+        finishCommitUndo()
         completionPopup?.dismiss()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         stopKeyRepeat()
